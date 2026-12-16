@@ -10,7 +10,7 @@ never `com.homeroom.app`.
 | [Slint](slint/) | ✅ | ✅ (typing works) | ❌ | ❌ |
 | [Rune](rune/) | ✅ | ❌ (headless snapshots + 2 tests only) | ❌ | ❌ |
 | [Dioxus-native](dioxus/) | ✅ | ✅ (typing works) | ❌ | ❌ |
-| [NSH](nsh/) | ✅ | ✅ (typing works; **custom fonts did not apply**) | ❌ | ❌ |
+| [NSH](nsh/) | ✅ | ✅ (typing works; fonts load) | ❌ | ❌ |
 
 No Android SDK/NDK was available where these were written, so **no APK has been built for any spike**.
 Each README has copy-paste Android commands and an empty results table for the phone run.
