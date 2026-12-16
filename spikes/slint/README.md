@@ -27,9 +27,12 @@ Everything in SPEC.md except:
 | | status |
 |---|---|
 | `cargo build` on Linux x86_64 (Slint 1.19.1, default winit + femtovg backend) | ✅ compiled (2m06s cold) |
-| Run on a Linux desktop | ❌ not run (sandbox has no display) |
+| Run on a Linux desktop | ✅ ran in a real X11 window (Xvfb, software rendering): main page + sheet render, Fraunces/Figtree load, tapping opens the sheet, **typing into Title works** (`xdotool`; see `shots/`) |
+| Desktop only: keyboard-avoidance/IME | ❌ not testable on desktop (no soft keyboard) |
 | `cargo apk` / Android build | ❌ **not attempted** (sandbox has no Android SDK/NDK) |
 | On a phone | ❌ not run |
+
+![main](shots/main-light.png) ![sheet](shots/sheet-light.png) ![typed](shots/typed-title.png)
 
 ## Desktop
 
