@@ -169,14 +169,12 @@ fn switch(key: &'static str, name: &'static str, on: bool, p: &Pal) -> El {
         .child(knob)
 }
 
-fn field_frame(f: El, p: &Pal) -> El {
-    f.color(p.fg)
-        .w_full()
-        .px(12.0)
-        .radius(12.0)
-        .fill(p.bg)
-        .border(1.0, p.border)
-        .focus_border(p.primary)
+/// A bordered box around a text input. A text element's own `.h()` was ignored in this
+/// Rune rev (the field collapsed to one text line), so the box owns the height.
+fn field_frame(input: El, tall: bool, p: &Pal) -> El {
+    let b = el().w_full().px(12.0).radius(12.0).fill(p.bg).border(1.0, p.border).focus_border(p.primary);
+    let b = if tall { b.min_h(120.0).py(10.0) } else { b.h(44.0).center_y() };
+    b.child(input.color(p.fg).w_full())
 }
 
 fn view(s: &State, cx: &mut Cx<State>) -> El {
@@ -231,8 +229,8 @@ fn sheet(s: &State, cx: &mut Cx<State>, p: &Pal) -> El {
             .label("Title")
             .placeholder("e.g. Chapter 4 exercises", p.muted)
             .single_line()
-            .h(44.0)
             .on_edit(|s: &mut State| &mut s.title),
+        false,
         p,
     );
 
@@ -246,6 +244,7 @@ fn sheet(s: &State, cx: &mut Cx<State>, p: &Pal) -> El {
                 .w_full()
                 .h(44.0)
                 .px(12.0)
+                .center_y()
                 .radius(12.0)
                 .fill(p.bg)
                 .border(1.0, p.border)
@@ -265,6 +264,7 @@ fn sheet(s: &State, cx: &mut Cx<State>, p: &Pal) -> El {
                         .w_full()
                         .h(40.0)
                         .px(12.0)
+                        .center_y()
                         .radius(8.0)
                         .fill(if i == s.subject { p.bg } else { Color::TRANSPARENT })
                         .child(text(*name).font(body()).color(p.fg))
@@ -288,6 +288,7 @@ fn sheet(s: &State, cx: &mut Cx<State>, p: &Pal) -> El {
                 .w_full()
                 .h(44.0)
                 .px(12.0)
+                .center_y()
                 .radius(12.0)
                 .fill(p.bg)
                 .border(1.0, p.border)
@@ -305,6 +306,7 @@ fn sheet(s: &State, cx: &mut Cx<State>, p: &Pal) -> El {
                         .w_full()
                         .h(40.0)
                         .px(12.0)
+                        .center_y()
                         .radius(8.0)
                         .fill(if i == s.due { p.bg } else { Color::TRANSPARENT })
                         .child(text(*name).font(body()).color(p.fg))
@@ -322,6 +324,7 @@ fn sheet(s: &State, cx: &mut Cx<State>, p: &Pal) -> El {
         .w_full()
         .h(48.0)
         .gap(12.0)
+        .center_y()
         .child(text("Remind me").font(body()).color(p.fg))
         .child(spacer())
         .child(
@@ -355,9 +358,8 @@ fn sheet(s: &State, cx: &mut Cx<State>, p: &Pal) -> El {
             .label("Notes")
             .placeholder("Anything to remember", p.muted)
             .return_inserts_newline(true)
-            .min_h(120.0)
-            .py(10.0)
             .on_edit(|s: &mut State| &mut s.notes),
+        true,
         p,
     );
 
@@ -393,8 +395,8 @@ fn sheet(s: &State, cx: &mut Cx<State>, p: &Pal) -> El {
             .label("Room")
             .placeholder("e.g. B204", p.muted)
             .single_line()
-            .h(44.0)
             .on_edit(|s: &mut State| &mut s.room),
+        false,
         p,
     );
 
@@ -462,6 +464,25 @@ fn sheet(s: &State, cx: &mut Cx<State>, p: &Pal) -> El {
 
 pub fn start() {
     App::new(AppSpec::<State> {
+        // Headless scenes for `--scene <name> --snap out.png` (no display needed).
+        scenes: &[
+            ("sheet", |s| {
+                s.sheet_open = true;
+                s.dark_override = Some(false);
+            }),
+            ("light", |s| s.dark_override = Some(false)),
+            ("sheet-dark", |s| {
+                s.sheet_open = true;
+                s.dark_override = Some(true);
+            }),
+            ("sheet-menus", |s| {
+                s.dark_override = Some(false);
+                s.sheet_open = true;
+                s.subject_open = true;
+                s.due_open = true;
+            }),
+            ("dark", |s| s.dark_override = Some(true)),
+        ],
         fonts: &[FIGTREE, FIGTREE_SEMI, FRAUNCES],
         families: ("Figtree", "Figtree"),
         ..AppSpec::new("Homeroom spike (Rune)", (420.0, 820.0), State::default, view)
@@ -470,3 +491,64 @@ pub fn start() {
 }
 
 rune::android_main!(start);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rune::{Env, Runtime};
+
+    /// Headless check for SPEC #1 (layout only, not a real IME): with a 300 pt on-screen
+    /// keyboard, tapping the Room field after scrolling to it keeps the field above the keyboard.
+    /// This does NOT replace the on-phone test — it only shows Rune's inset/scroll logic runs.
+    #[test]
+    fn focused_room_field_stays_above_the_keyboard() {
+        let (w, h) = (360.0_f32, 800.0_f32);
+        let mut rt = Runtime::new(
+            State { sheet_open: true, ..State::default() },
+            view,
+            (w, h),
+            Env::new(false, 3.0),
+        );
+        rt.frame(0.0);
+        // Scroll the sheet body to its end.
+        let (sx, sy) = rt.find("sheet-scroll").expect("sheet scroll present");
+        for _ in 0..8 {
+            rt.wheel(sx, sy, -400.0);
+            rt.frame(1.0 / 60.0);
+        }
+        // Tap first, then raise the keyboard: that is the order on a phone.
+        let (fx, fy) = rt.find("room").expect("room field present");
+        rt.pointer_down(fx, fy);
+        rt.pointer_up(fx, fy);
+        rt.frame(1.0 / 60.0);
+        rt.set_keyboard_inset(300.0);
+        for _ in 0..60 {
+            rt.frame(1.0 / 60.0);
+        }
+        assert!(rt.has_focus(), "tap focuses the Room field");
+        let ([_x, y, _w, fh], _) = rt.presented("room").expect("room is laid out");
+        assert!(
+            y + fh <= h - 300.0 + 0.5,
+            "Room field bottom {} must be above the keyboard top {}",
+            y + fh,
+            h - 300.0
+        );
+    }
+
+    #[test]
+    fn save_closes_the_sheet_and_updates_the_status_line() {
+        let mut rt = Runtime::new(
+            State { sheet_open: true, ..State::default() },
+            view,
+            (360.0, 800.0),
+            Env::new(false, 3.0),
+        );
+        rt.frame(0.0);
+        let (x, y) = rt.find("save").expect("save button present");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert!(!rt.state.sheet_open);
+        assert!(rt.state.status.starts_with("Saved:"));
+    }
+}
