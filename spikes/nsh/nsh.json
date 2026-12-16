@@ -1,0 +1,7 @@
+{
+  "name": "Homeroom Spike (NSH)",
+  "id": "com.homeroom.spike.nsh",
+  "appearance": "system",
+  "rust": ".",
+  "root": "App"
+}
