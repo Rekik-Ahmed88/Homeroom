@@ -1,0 +1,18 @@
+[package]
+name = "nsh-app-homeroom-spike-nsh-rust-windows"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "nsh-app-homeroom-spike-nsh-rust-windows"
+path = "main.rs"
+
+[dependencies]
+nsh-windows-app = { version = "=0.10.0", default-features = false }
+nsh-core = { version = "=0.10.0" }
+nsh-base = { version = "=0.10.0", default-features = false }
+app_homeroom_spike_nsh = { package = "homeroom-spike-nsh", path = "/home/user/Homeroom/spikes/nsh" }
+
+[target.'cfg(windows)'.dependencies]
+nsh-platform-windows = { version = "=0.10.0", default-features = false }

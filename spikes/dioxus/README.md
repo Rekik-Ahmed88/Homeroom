@@ -31,7 +31,7 @@ found while testing: flex children of the scrolling sheet shrank to ~20 px until
 | Run on a Linux desktop | ✅ ran in a real X11 window (Xvfb, software GL): main page + sheet render, **Fraunces/Figtree load**, tapping opens the sheet, **typing into Title works** (needed `xdotool windowfocus`) |
 | Other renderer features (`skia`, `cpu`, `cpu-softbuffer`, `vello`) | ⚠️ declared in Cargo.toml, **not built** |
 | Keyboard-avoidance/IME | ❌ not testable on desktop |
-| `cargo apk` / Android build | ❌ **not attempted** (sandbox has no Android SDK/NDK) |
+| `cargo apk build --release --lib --target aarch64-linux-android` | ✅ **APK built** (9.5 MB, `com.homeroom.spike.dioxus`, arm64-v8a, NativeActivity, minSdk 26; default `vello-gpu`; 3m42s cold). Only the default renderer was built. Installed/launched nowhere |
 | On a phone | ❌ not run |
 
 ![main](shots/main-light.png) ![sheet](shots/sheet-light.png) ![typed](shots/typed-title.png)
@@ -50,6 +50,10 @@ source ../../scripts/android-env.sh        # JAVA_HOME / ANDROID_HOME / NDK_HOME
 rustup target add aarch64-linux-android
 cargo install cargo-apk
 cd spikes/dioxus
+# one-off throwaway signing key (cargo-apk refuses --release without one):
+keytool -genkeypair -keystore ~/spike-debug.keystore -storepass android -keypass android -alias androiddebugkey \
+  -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 10000
+export CARGO_APK_RELEASE_KEYSTORE=~/spike-debug.keystore CARGO_APK_RELEASE_KEYSTORE_PASSWORD=android
 cargo apk build --release --lib --target aarch64-linux-android   # APK in target/release/apk/
 cargo apk run --release --lib --target aarch64-linux-android      # install + launch (com.homeroom.spike.dioxus)
 adb logcat | grep -iE 'blitz|dioxus|vello|wgpu|panic'

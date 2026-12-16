@@ -38,7 +38,7 @@ Everything in SPEC.md, with these simplifications:
 | Headless render, `--snap` (Rune's CPU headless mode, no display needed) | ✅ renders; see `shots/` — light + dark, Fraunces/Figtree load, layout matches SPEC |
 | `cargo test --lib` | ✅ 2/2: Save closes the sheet and writes the status; **focused Room field ends above a 300 pt keyboard** (headless layout logic) |
 | Run in a real desktop window | ❌ not run (sandbox has no display/GPU) |
-| `rune android build` / APK | ❌ **not attempted** (sandbox has no Android SDK/NDK) |
+| `rune android build --release --abi arm64-v8a` | ✅ **APK built** (45.7 MB, `com.homeroom.spike.rune`, arm64-v8a, `dev.rune.RuneActivity`; 5m17s cold; R8 printed Kotlin-metadata warnings because I used kotlinc 2.1.21 — harmless, or use Kotlin 2.0.x). Installed/launched nowhere |
 | On a phone | ❌ not run |
 
 A note from the headless test: the field only ends up above the keyboard when the field is focused
@@ -68,7 +68,10 @@ NDK, and **`kotlinc` + `keytool` on PATH** (JDK). No Gradle.
 ```bash
 source ../../scripts/android-env.sh
 rustup target add aarch64-linux-android           # rust-toolchain.toml already lists it
-cargo install --git https://github.com/anomalyco/rune --rev 5d210cb0766a12c753055cb9feb6a9492c78ea82 rune-cli
+# `cargo install --git … --rev … rune-cli` failed for me ("could not find rune-cli"), so install from a checkout:
+git clone https://github.com/anomalyco/rune ~/rune && git -C ~/rune checkout 5d210cb0766a12c753055cb9feb6a9492c78ea82
+cargo install --path ~/rune/crates/rune-cli --locked
+# kotlinc is not in apt (1.3 only): download a release zip from github.com/JetBrains/kotlin and put kotlinc/bin on PATH
 cd spikes/rune
 rune android build --release --abi arm64-v8a      # signed with a debug/deterministic key
 rune android run   --release --abi arm64-v8a      # installs + launches on a connected device

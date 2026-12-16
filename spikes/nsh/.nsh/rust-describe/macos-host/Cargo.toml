@@ -1,0 +1,18 @@
+[package]
+name = "nsh-app-homeroom-spike-nsh-macos-host"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "nsh-app-homeroom-spike-nsh-macos-host"
+path = "main.rs"
+
+[dependencies]
+nsh-macos-host = { version = "=0.10.0" }
+nsh-core = { version = "=0.10.0" }
+nsh-base = { version = "=0.10.0", features = ["highlight"] }
+app_homeroom_spike_nsh = { package = "homeroom-spike-nsh", path = "/home/user/Homeroom/spikes/nsh" }
+workspace-hack = { package = "nsh-app-homeroom-spike-nsh-hack", path = "../hack" }
+[target.'cfg(target_os = "macos")'.dependencies]
+nsh-platform-macos = { version = "=0.10.0" }

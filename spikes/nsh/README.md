@@ -26,7 +26,7 @@ registered with `asset!(...)` `FontAsset`s.
 | Run on a Linux desktop | ✅ ran in a real GTK window (Xvfb): main page + sheet (native `sheet()`) render; tapping opens the sheet; **typing into Title works** |
 | **Fonts** | ✅ Fraunces heading + Figtree body load under `cargo run` (see below for the cause of the earlier failure) |
 | Keyboard-avoidance/IME | ❌ not testable on desktop |
-| `nsh run --target android` / APK | ❌ **not attempted** (sandbox has no Android SDK/NDK; the `nsh` CLI was not run) |
+| `nsh package --target android --abi arm64-v8a` | ✅ **APK built** (7.5 MB, `com.homeroom.spike.nsh`, arm64-v8a, `com.longbridge.nsh.AppActivity`; nsh-cli 0.10.0; 13m45s cold incl. the nsh runtime crate). Needed the manual runtime step below. Installed/launched nowhere. `nsh run` not tried |
 | On a phone | ❌ not run |
 
 ![sheet](shots/sheet-light.png)
@@ -51,13 +51,19 @@ source ../../scripts/android-env.sh        # JAVA_HOME / ANDROID_HOME / NDK_HOME
 rustup target add aarch64-linux-android
 cargo install nsh-cli --version 0.10.0      # provides the `nsh` command
 cd spikes/nsh
-nsh run --target android                    # build + install + launch on a connected device/emulator
-nsh package --target android                # produce an installable package (see `nsh package --help`)
+# The crates.io CLI has no prebuilt Android runtime (it looks for it under ~/.cargo/android/bin and, I
+# assume, would download it from the blocked nsh.dev). Build the Java half (classes.dex) from an nsh checkout:
+git clone --depth 1 https://github.com/longbridge/nsh ~/nsh                       # I used a default-branch checkout whose Cargo.toml says 0.10.0
+(cd ~/nsh && cargo xtask android --release --dex-only)                         # -> ~/nsh/target/android/release
+mkdir -p ~/nsh-runtime/android && cp -r ~/nsh/target/android/release ~/nsh-runtime/android/release
+export NSH_RUNTIME=~/nsh-runtime
+nsh package --target android --abi arm64-v8a -o out   # signed with the debug key; the .apk lands in out/
+adb install -r "out/Homeroom Spike (NSH).apk"
 adb logcat | grep -iE 'nsh|homeroom'
+# `nsh run --target android` (dev loop on a connected device) is untested.
 ```
 
-If a flag has moved in your `nsh` version, `nsh --help` / `nsh run --help` are authoritative; I read
-these commands from the repo's docs, not from a successful run.
+I ran `nsh package` as above (with scratch paths instead of `~`). `nsh --help` is authoritative if a flag has moved.
 
 ## Results (fill in on a phone; see SPEC.md checklist)
 
