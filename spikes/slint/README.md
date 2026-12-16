@@ -1,0 +1,78 @@
+# Spike: Slint
+
+Same screen as [`../SPEC.md`](../SPEC.md). Slint `1.19.1` (pinned `=1.19.1`), `.slint` UI + Rust glue.
+
+- Licence: Slint 1.19.1 is `GPL-3.0-only OR Royalty-free-2.0 OR Software-3.0` (read from the crate's
+  `Cargo.toml`), so the GPL option is compatible with Homeroom (GPL-3.0-only).
+- Android package id: **`com.homeroom.spike.slint`** — never `com.homeroom.app` (that would collide with
+  your real app and an uninstall wipes its WebView-stored data; export a backup first).
+- Android activity: Slint's backend needs `android.app.NativeActivity` (not GameActivity).
+  Soft keyboard + preedit go through Slint's android-activity backend; the `Flickable` in the sheet
+  subtracts the virtual keyboard and scrolls the focused field into view (`i-slint-core`
+  `Flickable::geometry_without_virtual_keyboard`). **Whether that is good enough on a real phone is the
+  thing this spike exists to find out.**
+
+## What is implemented
+
+Everything in SPEC.md except:
+
+- Date field is a popover list of 7 relative days (as the spec allows), not a calendar.
+- The hold-to-delete progress fill is driven by a Rust `Timer` (16 ms ticks, 800 ms hold).
+- Select uses Slint's std-widgets `ComboBox`; text fields use `LineEdit` / `TextEdit` (so IME/selection
+  behaviour is Slint's own, not custom).
+- Fonts: static TTF instances in `../assets/` (Figtree Regular/SemiBold, Fraunces SemiBold).
+
+## Verification status (honest)
+
+| | status |
+|---|---|
+| `cargo build` on Linux x86_64 (Slint 1.19.1, default winit + femtovg backend) | ✅ compiled (2m06s cold) |
+| Run on a Linux desktop | ❌ not run (sandbox has no display) |
+| `cargo apk` / Android build | ❌ **not attempted** (sandbox has no Android SDK/NDK) |
+| On a phone | ❌ not run |
+
+## Desktop
+
+```bash
+cd spikes/slint
+cargo run            # window opens; resize it; try the sheet
+```
+
+## Android (copy-paste, on your machine with the Android SDK/NDK from `scripts/android-env.sh`)
+
+```bash
+source ../../scripts/android-env.sh        # JAVA_HOME / ANDROID_HOME / NDK_HOME
+rustup target add aarch64-linux-android
+cargo install cargo-apk                    # or cargo-apk2; Slint's docs also list cargo-ndk + gradle and xbuild
+cd spikes/slint
+cargo apk build --release --lib --target aarch64-linux-android   # APK in target/release/apk/
+# install on a connected phone (id: com.homeroom.spike.slint):
+cargo apk run --release --lib --target aarch64-linux-android
+adb logcat | grep -i slint
+```
+
+cargo-apk reads `[package.metadata.android]` in `Cargo.toml` (package id, label, SDK levels,
+`window_soft_input_mode = "adjustResize"`). If the keyboard covers the Room field, try
+`adjustPan` / `adjustNothing` there and re-test — that setting interacts with Slint's own inset handling.
+
+## Results (fill in on a phone; see SPEC.md checklist)
+
+| # | Check | Result | Notes |
+|---|---|---|---|
+| 1 | Keyboard covers Room field? | | |
+| 2 | Keyboard show/hide | | |
+| 3 | IME composition (Gboard) | | |
+| 4 | Caret + selection | | |
+| 5 | Paste / copy | | |
+| 6 | Multi-line Notes | | |
+| 7 | Back gesture | | |
+| 8 | Rotation | | |
+| 9 | Hold-to-delete | | |
+| 10 | Sheet scrolling | | |
+| 11 | Dark mode | | |
+| 12 | Fonts | | |
+| 13 | Cold start (ms) | | |
+| 14 | APK size (MB) | | |
+| 15 | Idle CPU | | |
+| 16 | TalkBack | | |
+| 17 | Desktop | | |

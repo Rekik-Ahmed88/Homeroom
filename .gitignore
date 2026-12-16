@@ -27,3 +27,8 @@ Thumbs.db
 *.keystore
 *.jks
 *.idsig
+
+# spikes (framework evaluation, see spikes/SPEC.md)
+spikes/**/target/
+spikes/**/gen/
+spikes/**/*.apk

@@ -1,0 +1,2 @@
+[android]
+# applicationId comes from AndroidManifest.xml (com.homeroom.spike.rune), never com.homeroom.app.

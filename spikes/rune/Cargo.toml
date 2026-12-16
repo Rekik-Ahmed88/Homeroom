@@ -1,0 +1,27 @@
+[package]
+name = "homeroom-spike-rune"
+version = "0.0.1"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+description = "Homeroom toolkit spike: Rune (see ../SPEC.md)"
+
+[lib]
+name = "homeroom_spike_rune"
+path = "src/lib.rs"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "homeroom-spike-rune"
+path = "src/main.rs"
+
+[dependencies]
+# Rune is pre-release: "Pin a rev of `dev`; `dev` is never rewritten."
+# This is the dev commit the scaffold was written and compiled against.
+rune = { git = "https://github.com/anomalyco/rune", rev = "5d210cb0766a12c753055cb9feb6a9492c78ea82" }
+
+# Keeps target/ and the Android .so small (from Rune's ANDROID.md).
+[profile.dev]
+debug = "line-tables-only"
+[profile.dev.package."*"]
+debug = false
