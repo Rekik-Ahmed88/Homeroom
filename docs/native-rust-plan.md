@@ -32,25 +32,30 @@ Status: proposal, no code written. Date: 2026-12-16.
 |---|---|---|---|---|
 | **Slint** | Own renderer (femtovg/skia/software), declarative `.slint` DSL + Rust | **Officially supported** since 1.3 via `android-activity`; Slint's own viewer app is on F-Droid (1.19.x, Nov 2026). Soft keyboard + preedit handled via a hidden Java view; the mobile guide says the keyboard is opened/hidden automatically on text focus and exposes `virtual-keyboard-size` | Linux/Windows/macOS | **Best fit.** Only toolkit with first-party Android and a real text-input story. Licence: GPL-3.0 option exists (*confirm current terms before committing*) |
 | **egui / eframe** | Immediate-mode, wgpu/glow | eframe builds for Android, but native soft-keyboard/IME is weak: third-party `egui_virtual_keyboard` crate exists as a workaround; open 2024 issues about keyboard covering fields | Excellent | Fast to prototype; form-heavy UI on a phone is its weak spot. Fallback candidate |
-| **Dioxus Native (Blitz)** | HTML/CSS in Rust (Stylo + Vello), no webview | `dioxus-native` source has Android hooks, but I found **no official status**; Dioxus mobile default is still a WebView (*unverified for native path*) | Yes | Closest to the current React/Tailwind mental model, but too immature on Android to bet on. Spike only if Slint fails |
+| **Dioxus** (`dioxuslabs/dioxus`) | Default = **WebView**. Optional native renderer = Blitz (HTML/CSS via Stylo + Taffy + Vello, no webview) | Dioxus README advertises Android (`dx serve --platform android`, `.apk` bundles) but for the webview path; native/WGPU/Skia rendering is labelled "experimental". Blitz README: "beta ... many bugs and missing features"; no statement that dioxus-native runs on Android. IME/text input not mentioned; HTML form controls are only a stated *goal* | Yes (experimental native) | Native path is beta-quality and Android-unconfirmed. Only worth a spike as a long shot (docs site was unreachable from my sandbox, so build flags/CSS matrix unchecked) |
 | **Makepad** | Own GPU DSL | Supported via `cargo-makepad`; used by Robrix (still WIP) | Yes | Viable, but unusual DSL + sparse docs; text input on Android *unverified* |
 | **Xilem / Masonry** | Vello | No usable Android story found | Yes | Pre-1.0. No |
 | **Iced** | wgpu | README lists desktop + web only | Yes | No (no mobile) |
 | **Freya** | Skia | Desktop only per results | Yes | No |
 | **GPUI** | GPU | Not a mobile target | Yes | No |
-| **Rune** (user's suggestion) | Own GPU renderer, spring animations | Targets macOS/Windows/Linux/**web**; **no Android**. README says pre-release | Yes | Ruled out on Android alone |
-| **NativeShell** (user's suggestion) | Flutter engine embedded from Rust | **Desktop only**, experimental, no releases | Yes | Ruled out |
+| **Rune** (`anomalyco/rune`) | Pure Rust, own wgpu renderer/text/layout/springs, **no webview** | **Yes, first-class**: draws into a `SurfaceView` over JNI; `TextEdit` with a real Android `InputConnection` bridge (composing spans, `replaceText`, surrounding text, keyboard inset); SAF pickers, biometrics, widgets, deep links; `rune android build` makes a signed APK **without Gradle** (needs SDK, NDK, `kotlinc`, `keytool`) | Linux (X11+Wayland, AT-SPI2 a11y), Windows (Win32), macOS | **Strongest pure-Rust candidate.** MIT. README: "pre-release. Pin a rev of `dev`"; no tagged releases found; maintainers don't take PRs. **My earlier "no Android" verdict was wrong** (it came from a secondary summary) |
+| **NSH / Native Shell** (`longbridge/nsh`; *not* the older Flutter "NativeShell" I mixed it up with) | Native platform widgets: Android views + `StaticLayout`, GTK 4 + Pango, Win32 + Direct2D/DirectWrite; GPUI also on Linux. No webview | Android 8+ (API 26+) via `NshView` in `nsh.aar` (Java/Kotlin host) | Linux (GTK 4.14+), Windows 10 1809+, macOS, iOS, web | Real native look + platform text input, Apache-2.0, very active (4.8k stars, commits on 2026-12-16). Apps can be **TSX on QuickJS**, mixed, or **Rust-only** ("no JavaScript VM") — you'd use the Rust template. Not "pure Rust rendering": it drives native views through a Java layer. Maturity label, IME behaviour and Android build details unconfirmed (nsh.dev docs unreachable) |
 | **Rinf (Flutter UI + Rust logic)** | Flutter (Skia/Impeller), **no WebView** | Yes | Linux/Windows | Meets "no webview", **not pure Rust** (UI is Dart). Now in *maintenance mode*; its own notice points new projects elsewhere. Fallback tier only |
 | **Qt bridge for Rust** | Qt Quick | Possible | Yes | Technology preview, needs C++ toolchain; heavy. No |
 
-**Note on naming:** I assumed "native shell" = NativeShell and "rune" = the Rune UI framework. If you meant something else (e.g. Rinf, Rust-with-Kotlin-shell, or the Rune scripting language), say so and I'll redo that row.
+**Correction (2026-12-16, after you gave me the real repos):** my first pass dismissed "Rune" and "NativeShell" from search-engine summaries of *different projects*. The repos you named are `anomalyco/rune` and `longbridge/nsh`; both support Android and are now first-class candidates. Reports come from reading each README (and Rune's ANDROID.md); I have not built or run either.
 
 ## Recommendation
 
-1. **Primary: Slint** (Rust + `.slint` UI) for both desktop and Android.
-2. **Do not commit until a spike passes** (Phase 1) — the Android keyboard/IME test is the deciding risk.
-3. **If Slint fails the spike:** try egui (+ virtual keyboard workaround) or Dioxus Native, in that order; if neither works, the honest "no webview, not pure Rust" fallback is Flutter + Rinf, or a thin Kotlin/Jetpack Compose shell on Android around a shared Rust core.
-4. **Whatever the toolkit, camera QR scanning and OS notifications on Android are the only parts that cannot be pure Rust** (JNI to a few Android APIs). Budget for a small Kotlin/Java shim there; that's normal for every toolkit above.
+You're open to experimental, so the shortlist is a three-way spike, ranked by fit:
+
+1. **Rune** — the only pure-Rust option that documents an Android text-input bridge (`InputConnection`), the thing this form-heavy app depends on. Highest upside; highest risk (pre-release, git-pinned, no PRs accepted, unknown Android min API). Not confirmed from the docs: OS notifications, camera/QR, file *save* dialog on desktop.
+2. **Slint** — the mature, stable pick (official Android since 1.3, IME via hidden Java view, F-Droid-shipped viewer). UI is the `.slint` DSL, not Rust code. The safe fallback if Rune's Android feels rough. Licence terms to confirm.
+3. **NSH (Rust template)** — real native widgets and OS text input, Apache-2.0, very active. Not pure Rust rendering (Java host layer), and I'd avoid its TSX/QuickJS mode since you want to leave JS behind. Good if native look-and-feel/accessibility matters more than purity.
+
+Not recommended: Dioxus (webview by default; native renderer beta and Android-unconfirmed), egui (weak Android IME), Iced/Xilem/Freya/GPUI (no Android). Flutter+Rinf remains the "no webview, not pure Rust" safety net.
+
+Whichever wins, **camera QR scanning and OS notifications on Android will need a small JNI/Kotlin shim** unless the chosen toolkit already exposes them.
 
 ## Phases
 
@@ -60,7 +65,7 @@ Status: proposal, no code written. Date: 2026-12-16.
 - **Data migration:** existing data lives in WebView localStorage, which a native app cannot read. Ship one last Tauri release that can export to a file (already possible via backup), and have the new app's first run offer "Import backup" (and/or LAN-sync from the old app — the protocol is compatible, so this is free).
 
 ### Phase 1 — Spike (1–2 days per candidate)
-Build one throwaway app per candidate (Slint first): a drawer containing a form with text fields, a date field, a select, and a hold-to-confirm button; Figtree/Fraunces fonts; dark mode. Build an **APK, run on a real phone**, and check: soft-keyboard open/close, field scrolled into view above the keyboard, autocorrect/composition (Gboard), selection handles, paste, rotation, back gesture, and draw performance. Plus on desktop Linux and Windows. Pass/fail decides the framework.
+Build one throwaway app per candidate (Rune, Slint, NSH-Rust; same spec for all): a drawer containing a form with text fields, a date field, a select, and a hold-to-confirm button; Figtree/Fraunces fonts; dark mode. Build an **APK, run on a real phone**, and check: soft-keyboard open/close, field scrolled into view above the keyboard, autocorrect/composition (Gboard), selection handles, paste, rotation, back gesture, and draw performance. Plus on desktop Linux and Windows. Also record: APK size, cold-start time, build setup pain, and whether notifications / file open+save / camera are reachable. Pass/fail decides the framework.
 
 ### Phase 2 — `homeroom-core` crate (framework-agnostic, headless-testable)
 Port the ~2.5k lines of non-UI TypeScript to a plain Rust crate with unit tests:
@@ -93,8 +98,9 @@ Replace `tauri build`, `tauri android build`, `scripts/prepare-android.sh` (ML K
 - Slint Android port (NLnet): https://nlnet.nl/project/SlintAndroid/
 - Dioxus Native / Blitz: https://github.com/DioxusLabs/blitz
 - egui Android keyboard workaround: https://lib.rs/crates/egui_virtual_keyboard
-- Rune (pre-release): https://braindetox.kr/en/posts/rune_rust_native_gpu_ui_framework.html
-- NativeShell: https://github.com/nativeshell/nativeshell
+- Rune: https://github.com/anomalyco/rune (README, ANDROID.md, crates/rune/README.md)
+- NSH / Native Shell: https://github.com/longbridge/nsh
+- Dioxus: https://github.com/dioxuslabs/dioxus and https://github.com/DioxusLabs/blitz
 - Rinf (maintenance mode): https://github.com/cunarist/rinf
 - Rust GUI comparison: https://ruststudio.org/rust-gui-framework-comparison
 - Rust Android file picker options: https://docs.rs/loki-file-access
