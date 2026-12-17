@@ -29,7 +29,7 @@ Everything in SPEC.md except:
 | `cargo build` on Linux x86_64 (Slint 1.19.1, default winit + femtovg backend) | ✅ compiled (2m06s cold) |
 | Run on a Linux desktop | ✅ ran in a real X11 window (Xvfb, software rendering): main page + sheet render, Fraunces/Figtree load, tapping opens the sheet, **typing into Title works** (`xdotool`; see `shots/`) |
 | Desktop only: keyboard-avoidance/IME | ❌ not testable on desktop (no soft keyboard) |
-| `cargo apk build --release --lib --target aarch64-linux-android` | ✅ **APK built** (7.4 MB, `com.homeroom.spike.slint`, arm64-v8a, NativeActivity, minSdk 26; cargo-apk 0.10.0, NDK r27c, platform 35; 2m11s cold) — **crashed at launch on the phone** (SM-S938B, Android 17): `UnsatisfiedLinkError … cannot locate symbol _ZNSt6__ndk113__hash_memoryEPKvm`. Cause: the Skia prebuilt that Slint's Android backend always links references that libc++ function; NDK r27c, r28c and r29 libc++ do not define it. Worked around by defining it in `src/lib.rs`; rebuilt APK **not yet tested on the phone** |
+| `cargo apk build --release --lib --target aarch64-linux-android` | ✅ **APK built** (7.4 MB, `com.homeroom.spike.slint`, arm64-v8a, NativeActivity, minSdk 26; cargo-apk 0.10.0, **NDK r30 required**, platform 35; 2m11s cold) — **crashed at launch on the phone** (SM-S938B, Android 17): `UnsatisfiedLinkError … cannot locate symbol _ZNSt6__ndk113__hash_memoryEPKvm`. Cause: the Skia prebuilt that Slint's Android backend always links references that libc++ function; NDK r27c, r28c and r29 libc++ do not define it. Worked around by defining it in `src/lib.rs`; later replaced by building with NDK r30 (see Round 5) |
 | On a phone | ❌ not run |
 
 ![main](shots/main-light.png) ![sheet](shots/sheet-light.png) ![typed](shots/typed-title.png)
@@ -93,3 +93,7 @@ cargo-apk reads `[package.metadata.android]` in `Cargo.toml` (package id, label,
 - **Touch-drag in Notes doesn't scroll it** (a drag moves the caret/selection instead).
 - **Autocorrect bug**, see check 3. Back exits the app, see check 7.
 - Upstream: Slint's own tracker has an issue titled *"Android: app crashes at startup with NDK < r30 since skia 0.157 (undefined libc++ symbols)"* (closed) — the same crash I worked around with the `__hash_memory` shim; per the title, building with NDK r30+ is the proper fix (not tried; NDK r30 not installed here).
+
+### Round 5: launch crash properly fixed with NDK r30
+
+`cargo apk build` with **NDK r30.0.16248370** links `__hash_memory` from its libc++ (r27c, r28c and r29 do not provide it), so the app-side shim added in round 2 was removed and the APK has no undefined `__ndk1` symbols (checked with `llvm-nm`). Matches the upstream issue *"Android: app crashes at startup with NDK < r30 since skia 0.157"*. On-phone retest of this build: pending.
