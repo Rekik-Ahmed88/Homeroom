@@ -97,3 +97,7 @@ cargo-apk reads `[package.metadata.android]` in `Cargo.toml` (package id, label,
 ### Round 5: launch crash properly fixed with NDK r30
 
 `cargo apk build` with **NDK r30.0.16248370** links `__hash_memory` from its libc++ (r27c, r28c and r29 do not provide it), so the app-side shim added in round 2 was removed and the APK has no undefined `__ndk1` symbols (checked with `llvm-nm`). Matches the upstream issue *"Android: app crashes at startup with NDK < r30 since skia 0.157"*. On-phone retest of this build: pending.
+
+**Experiment (not committed as the default):** Slint's development head `7f1c0e25da6ae02d5c5dbfedf2e6549d2f90c1a6` (version 1.20.0-dev, 2026-12-17) also builds for Android with NDK r30 (7.5 MB). To rebuild it, set in `Cargo.toml`:
+`slint = { git = "https://github.com/slint-ui/slint", rev = "7f1c0e25da6ae02d5c5dbfedf2e6549d2f90c1a6", features = ["backend-android-activity-06"] }` and
+`slint-build = { git = "https://github.com/slint-ui/slint", rev = "7f1c0e25da6ae02d5c5dbfedf2e6549d2f90c1a6" }`. It contains several Android fixes after 1.19.1 (touch cancelled by the system no longer fires `clicked`, mouse-wheel handling, stopped-activity drawing, FemtoVG renderer on Android), but none that I could see targeting the autocorrect-duplication bug. Phone result: pending.
