@@ -67,24 +67,27 @@ adb logcat | grep -iE 'nsh|homeroom'
 
 I ran `nsh package` as above (with scratch paths instead of `~`). `nsh --help` is authoritative if a flag has moved.
 
-## Results (fill in on a phone; see SPEC.md checklist)
+## Results (Samsung SM-S938B, Android 17 (SDK 37), arm64, 4 KB pages; tested by the owner)
+
+**Verdict (owner):** "also a solid choice", works after the launch fix. IME, selection, paste, back, rotation, hold-to-delete all ✅ — the native-widget approach shows. Issues: **keyboard check partial (⚠️)**: the page scrolls up but the Room field is still under the keyboard; scrolling in the sheet closes it (cause not yet found: `closeOnSwipe` defaults to false in NSH, so it isn't the swipe-to-dismiss gesture; needs a `logcat` or screen recording).
+
 
 | # | Check | Result | Notes |
 |---|---|---|---|
-| 1 | Keyboard covers Room field? | | |
-| 2 | Keyboard show/hide | | |
-| 3 | IME composition (Gboard) | | |
-| 4 | Caret + selection | | |
-| 5 | Paste / copy | | |
-| 6 | Multi-line Notes | | |
-| 7 | Back gesture | | |
-| 8 | Rotation | | |
-| 9 | Hold-to-delete | | |
-| 10 | Sheet scrolling | | |
-| 11 | Dark mode | | |
-| 12 | Fonts | | |
-| 13 | Cold start (ms) | | |
-| 14 | APK size (MB) | | |
-| 15 | Idle CPU | | |
-| 16 | TalkBack | | |
-| 17 | Desktop | | |
+| 1 | Keyboard covers Room field? | ⚠️ | The page does go up but still under the keyboard |
+| 2 | Keyboard show/hide | ✅ |  |
+| 3 | IME composition (Gboard) | ✅ |  |
+| 4 | Caret + selection | ✅ |  |
+| 5 | Paste / copy | ✅ |  |
+| 6 | Multi-line Notes | ⚠️ | scrolling closes the sheet |
+| 7 | Back gesture | ✅ |  |
+| 8 | Rotation | ✅ |  |
+| 9 | Hold-to-delete | ✅ |  |
+| 10 | Sheet scrolling | ✅ |  |
+| 11 | Dark mode | ✅ |  |
+| 12 | Fonts | ✅ |  |
+| 13 | Cold start (ms) | — | not tested but feels a bit faster than the other.(pretty negligible advantage) |
+| 14 | APK size (MB) | ✅ | 7.5 MB |
+| 15 | Idle CPU | — |  |
+| 16 | TalkBack | — |  |
+| 17 | Desktop | — |  |

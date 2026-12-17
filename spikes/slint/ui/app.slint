@@ -128,6 +128,10 @@ export component App inherits Window {
         property <string> f-notes;
         property <string> f-room;
 
+        // Absorb touches that land on no control (header, gaps, a drag that starts in Notes), so they
+        // don't fall through to the scrim below, whose click closes the sheet (found on a phone).
+        TouchArea { }
+
         VerticalLayout {
             // header
             Rectangle {

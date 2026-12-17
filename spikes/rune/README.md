@@ -4,7 +4,7 @@ Same screen as [`../SPEC.md`](../SPEC.md). [`anomalyco/rune`](https://github.com
 its own wgpu renderer, text and layout (no WebView, no Java UI toolkit; a small Kotlin host owns the
 `SurfaceView` and the `InputConnection`).
 
-- **Pinned rev:** `5d210cb0766a12c753055cb9feb6a9492c78ea82` on `dev` (Cargo.toml). Rune says: *"Rune is
+- **Pinned rev:** `c0afcc3f66b9b59cdaa91c6362d74f20266d15b7` on `dev` (Cargo.toml). Rune says: *"Rune is
   pre-release. Pin a rev of `dev`; `dev` is never rewritten."* No tagged releases were found.
 - **Toolchain:** `rust-toolchain.toml` pins 1.99.1 (Rune's own pin; edition 2024). rustup installs it
   automatically.
@@ -69,7 +69,7 @@ NDK, and **`kotlinc` + `keytool` on PATH** (JDK). No Gradle.
 source ../../scripts/android-env.sh
 rustup target add aarch64-linux-android           # rust-toolchain.toml already lists it
 # `cargo install --git … --rev … rune-cli` failed for me ("could not find rune-cli"), so install from a checkout:
-git clone https://github.com/anomalyco/rune ~/rune && git -C ~/rune checkout 5d210cb0766a12c753055cb9feb6a9492c78ea82
+git clone https://github.com/anomalyco/rune ~/rune && git -C ~/rune checkout c0afcc3f66b9b59cdaa91c6362d74f20266d15b7
 cargo install --path ~/rune/crates/rune-cli --locked
 # kotlinc is not in apt (1.3 only): download a release zip from github.com/JetBrains/kotlin and put kotlinc/bin on PATH
 cd spikes/rune
@@ -83,18 +83,21 @@ adb logcat -s Rune
 
 ## Results (Samsung SM-S938B, Android 17 (SDK 37), arm64, 4 KB pages; tested by the owner)
 
-**Verdict (owner):** usable, with small bugs. ✅ on the core keyboard/IME/selection/paste checks. Bugs: tapping a non-interactive part of the sheet closed it (*fixed after this test: panel now absorbs taps, with a regression test; not re-tested on the phone*); Back gesture made the app unresponsive; rotating with the sheet open broke the layout (*both not yet investigated*). Hold-to-delete, TalkBack and desktop not tested. Checks 13 and 15: cold start TotalTime in ms, idle CPU judged OK.
+**Verdict (owner):** "works; a solid choice". Core keyboard/IME/selection/paste checks ✅ (#1 passes). Back gesture now ✅ after the tap-through fix. Remaining bug: **rotation breaks the layout** (see `docs`/video note below). Hold-to-delete, TalkBack and desktop not tested.
+
+**Rotation bug:** portrait → landscape → portrait, the UI is drawn into a narrow strip (~45% of the width, squashed text) until restart. Matches upstream Rune issue fixed in `c0afcc3f` (*honor requested Vulkan swapchain extent on Android rotation*, #8884, merged after the first pin; Samsung phones use Vulkan). The pin was bumped to that commit; **not yet re-tested on the phone**.
+
 
 
 | # | Check | Result | Notes |
 |---|---|---|---|
-| 1 |Keyboard covers Room field?| ✅ | Room field stays visible above the keyboard (the key test). |
+| 1 |Keyboard covers Room field?| ✅ |  |
 | 2 |Keyboard show/hide| ✅ |  |
-| 3 |IME composition (Gboard)| ✅ | keyboard used not recorded |
+| 3 |IME composition (Gboard)| ✅ |  |
 | 4 |Caret + selection| ✅ |  |
 | 5 |Paste / copy| ✅ |  |
 | 6 |Multi-line Notes|  |  |
-| 7 |Back gesture| ⚠️ | The app becomes irresppnsive |
+| 7 |Back gesture| ✅ | The app behaves correctly now |
 | 8 |Rotation| ⚠️ | rotates but the layout breaks |
 | 9 |Hold-to-delete| — |  |
 | 10 |Sheet scrolling| ✅ |  |

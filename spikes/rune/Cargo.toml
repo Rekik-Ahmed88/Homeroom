@@ -18,7 +18,7 @@ path = "src/main.rs"
 [dependencies]
 # Rune is pre-release: "Pin a rev of `dev`; `dev` is never rewritten."
 # This is the dev commit the scaffold was written and compiled against.
-rune = { git = "https://github.com/anomalyco/rune", rev = "5d210cb0766a12c753055cb9feb6a9492c78ea82" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "c0afcc3f66b9b59cdaa91c6362d74f20266d15b7" }
 
 # Keeps target/ and the Android .so small (from Rune's ANDROID.md).
 [profile.dev]

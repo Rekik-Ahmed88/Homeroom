@@ -69,7 +69,8 @@ cargo apk run --release --lib --target aarch64-linux-android --no-default-featur
 
 ## Results (Samsung SM-S938B, Android 17 (SDK 37), arm64, 4 KB pages; tested by the owner)
 
-**Verdict:** the keyboard-avoidance check (#1) **fails**, and Samsung-keyboard autocorrect, caret/selection and copy/paste do not work (checks 3–5) — as expected for a pre-1.0 renderer whose Android text input I could not verify. Rendering, fonts, scrolling, dark mode, rotation and performance are fine. Back closes the keyboard but not the sheet. Hold-to-delete works with a glitch (not described). Not tested: TalkBack, desktop. Checks 13 and 15: cold start TotalTime in ms, idle CPU judged OK.
+**Verdict:** the keyboard-avoidance check (#1) **fails**, and Samsung-keyboard autocorrect, caret/selection and copy/paste do not work (#3–5). Rendering, fonts, scrolling, dark mode, rotation and performance are fine; Back closes the keyboard but not the sheet. Hold-to-delete has a glitch (not described).
+
 
 
 | # | Check | Result | Notes |

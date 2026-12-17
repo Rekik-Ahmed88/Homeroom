@@ -62,24 +62,27 @@ cargo-apk reads `[package.metadata.android]` in `Cargo.toml` (package id, label,
 `window_soft_input_mode = "adjustResize"`). If the keyboard covers the Room field, try
 `adjustPan` / `adjustNothing` there and re-test — that setting interacts with Slint's own inset handling.
 
-## Results (fill in on a phone; see SPEC.md checklist)
+## Results (Samsung SM-S938B, Android 17 (SDK 37), arm64, 4 KB pages; tested by the owner)
+
+**Verdict (owner):** works after the launch fix. ✅ on IME, selection, paste, rotation, hold-to-delete, scrolling, dark mode, fonts. Issues: dragging/scrolling in the sheet (Notes) closed it, and Back closes the whole app instead of the sheet. Keyboard-covers-Room (#1, the key check) was **not recorded**. *The scroll-closes-sheet bug was diagnosed by reading the UI (not reproduced): touches landing on no control fell through to the scrim's click handler; fixed afterwards with an absorbing `TouchArea`, not yet re-tested. Back handling not addressed.*
+
 
 | # | Check | Result | Notes |
 |---|---|---|---|
-| 1 | Keyboard covers Room field? | | |
-| 2 | Keyboard show/hide | | |
-| 3 | IME composition (Gboard) | | |
-| 4 | Caret + selection | | |
-| 5 | Paste / copy | | |
-| 6 | Multi-line Notes | | |
-| 7 | Back gesture | | |
-| 8 | Rotation | | |
-| 9 | Hold-to-delete | | |
-| 10 | Sheet scrolling | | |
-| 11 | Dark mode | | |
-| 12 | Fonts | | |
-| 13 | Cold start (ms) | | |
-| 14 | APK size (MB) | | |
-| 15 | Idle CPU | | |
-| 16 | TalkBack | | |
-| 17 | Desktop | | |
+| 1 | Keyboard covers Room field? |  |  |
+| 2 | Keyboard show/hide | ✅ |  |
+| 3 | IME composition (Gboard) | ✅ |  |
+| 4 | Caret + selection | ✅ |  |
+| 5 | Paste / copy | ✅ |  |
+| 6 | Multi-line Notes | ⚠️ | scrolling down closes the sheet |
+| 7 | Back gesture | ⚠️ | scrolling back the sheet closes the app |
+| 8 | Rotation | ✅ |  |
+| 9 | Hold-to-delete | ✅ |  |
+| 10 | Sheet scrolling | ✅ |  |
+| 11 | Dark mode | ✅ |  |
+| 12 | Fonts | ✅ |  |
+| 13 | Cold start (ms) | — | not tested but feels instant |
+| 14 | APK size (MB) | ✅ | 7.4 MB |
+| 15 | Idle CPU | — |  |
+| 16 | TalkBack | — |  |
+| 17 | Desktop | — |  |
