@@ -105,7 +105,16 @@ export component App inherits Window {
         opacity: root.sheet-open ? 0.45 : 0;
         visible: self.opacity > 0.01;
         animate opacity { duration: 180ms; }
-        TouchArea { clicked => { root.sheet-open = false; } }
+        // Only the dimmed strip ABOVE the sheet can receive this tap: it ends where the sheet begins,
+        // so no touch inside the sheet (e.g. a scroll gesture in Notes) can ever reach it.
+        TouchArea {
+            y: 0;
+            height: sheet.y;
+            clicked => {
+                root.status = "Sheet closed by: tap on the dimmed area";
+                root.sheet-open = false;
+            }
+        }
     }
 
     // ---------------- bottom sheet

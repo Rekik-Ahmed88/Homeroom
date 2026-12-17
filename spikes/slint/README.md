@@ -64,12 +64,12 @@ cargo-apk reads `[package.metadata.android]` in `Cargo.toml` (package id, label,
 
 ## Results (Samsung SM-S938B, Android 17 (SDK 37), arm64, 4 KB pages; tested by the owner)
 
-**Verdict (owner):** works after the launch fix. ✅ on IME, selection, paste, rotation, hold-to-delete, scrolling, dark mode, fonts. Issues: dragging/scrolling in the sheet (Notes) closed it, and Back closes the whole app instead of the sheet. Keyboard-covers-Room (#1, the key check) was **not recorded**. *The scroll-closes-sheet bug was diagnosed by reading the UI (not reproduced): touches landing on no control fell through to the scrim's click handler; fixed afterwards with an absorbing `TouchArea`, not yet re-tested. Back handling not addressed.*
+**Verdict (owner):** works after the launch fix. ✅ on IME, selection, paste, rotation, hold-to-delete, scrolling, dark mode, fonts. Issues: scrolling *inside the Notes field* (long text, scrollbar visible) back toward the top closed the sheet, and Back closes the whole app instead of the sheet. Keyboard-covers-Room (#1, the key check) ✅. *The scroll-closes-sheet bug was diagnosed by reading the UI (not reproduced): touches landing on no control fell through to the scrim's click handler; an absorbing `TouchArea` under the sheet did not obviously cure it, so the scrim's tap area now ends where the sheet begins (touches inside the sheet cannot reach it), and the app prints *why* the sheet closed in the status line; not yet re-tested. Back handling not addressed.*
 
 
 | # | Check | Result | Notes |
 |---|---|---|---|
-| 1 | Keyboard covers Room field? |  |  |
+| 1 |Keyboard covers Room field?| ✅ | Flickable subtracts the keyboard and scrolls the focused field into view |
 | 2 | Keyboard show/hide | ✅ |  |
 | 3 | IME composition (Gboard) | ✅ |  |
 | 4 | Caret + selection | ✅ |  |

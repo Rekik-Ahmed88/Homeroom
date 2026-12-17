@@ -279,7 +279,11 @@ fn new_homework_sheet(
     sheet()
         .open(move || Some(open.get()))
         .on_open_change(move |e: &SheetEvent| {
-            if let SheetEvent::OpenChange(next, _) = e {
+            if let SheetEvent::OpenChange(next, reason) = e {
+                if !*next {
+                    // Diagnostic for a phone bug ("scrolling in Notes closes the sheet"): show why.
+                    status.set(format!("Sheet closed by: {reason:?}"));
+                }
                 open.set(*next);
             }
         })

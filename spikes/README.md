@@ -7,10 +7,10 @@ never `com.homeroom.app`.
 
 | Spike | Linux build | Ran in a desktop window | Android APK built | Phone-tested |
 |---|---|---|---|---|
-| [Slint](slint/) | ✅ | ✅ (typing works) | ✅ built (arm64) | ✅ works after launch fix; scroll-closes-sheet + Back exits app; #1 not recorded |
-| [Rune](rune/) | ✅ | ❌ (headless snapshots + 3 tests only) | ✅ built (arm64) | ✅ works, #1 passes; rotation bug (upstream fix pinned, retest pending) |
+| [Slint](slint/) | ✅ | ✅ (typing works) | ✅ built (arm64) | ✅ works after launch fix, #1 passes; open: scrolling inside long Notes closes sheet, Back exits app |
+| [Rune](rune/) | ✅ | ❌ (headless snapshots + 3 tests only) | ✅ built (arm64) | ✅ works, #1 passes, rotation fixed (upstream fix; re-tested) |
 | [Dioxus-native](dioxus/) | ✅ | ✅ (typing works) | ✅ built (arm64) | ✅ runs; **fails keyboard-covers-field, autocorrect, selection, paste** |
-| [NSH](nsh/) | ✅ | ✅ (typing works; fonts load) | ✅ built (arm64) | ✅ works after launch fix; #1 partial; scroll closes sheet |
+| [NSH](nsh/) | ✅ | ✅ (typing works; fonts load) | ✅ built (arm64) | ✅ works after launch fix; #1 partial; open: scrolling inside long Notes closes sheet |
 
 All four build an **arm64-v8a APK** (commands in each README). Phone results (Samsung SM-S938B, Android 17):
 All four run. Slint and NSH crashed at launch in round 1; causes were found from the logcat and fixed (details in their READMEs).

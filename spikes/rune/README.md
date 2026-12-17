@@ -83,9 +83,9 @@ adb logcat -s Rune
 
 ## Results (Samsung SM-S938B, Android 17 (SDK 37), arm64, 4 KB pages; tested by the owner)
 
-**Verdict (owner):** "works; a solid choice". Core keyboard/IME/selection/paste checks ✅ (#1 passes). Back gesture now ✅ after the tap-through fix. Remaining bug: **rotation breaks the layout** (see `docs`/video note below). Hold-to-delete, TalkBack and desktop not tested.
+**Verdict (owner):** "works; a solid choice". Core keyboard/IME/selection/paste checks ✅ (#1 passes). Back gesture now ✅ after the tap-through fix. Rotation bug fixed by the pin bump (owner re-tested: works). Hold-to-delete, TalkBack and desktop not tested.
 
-**Rotation bug:** portrait → landscape → portrait, the UI is drawn into a narrow strip (~45% of the width, squashed text) until restart. Matches upstream Rune issue fixed in `c0afcc3f` (*honor requested Vulkan swapchain extent on Android rotation*, #8884, merged after the first pin; Samsung phones use Vulkan). The pin was bumped to that commit; **not yet re-tested on the phone**.
+**Rotation bug:** portrait → landscape → portrait, the UI is drawn into a narrow strip (~45% of the width, squashed text) until restart. Matches upstream Rune issue fixed in `c0afcc3f` (*honor requested Vulkan swapchain extent on Android rotation*, #8884, merged after the first pin; Samsung phones use Vulkan). The pin was bumped to that commit and **re-tested on the phone: rotation now works**.
 
 
 
@@ -98,7 +98,7 @@ adb logcat -s Rune
 | 5 |Paste / copy| ✅ |  |
 | 6 |Multi-line Notes|  |  |
 | 7 |Back gesture| ✅ | The app behaves correctly now |
-| 8 |Rotation| ⚠️ | rotates but the layout breaks |
+| 8 |Rotation| ✅ | broke before pin bump (stale Vulkan swapchain size); fixed by upstream #8884 |
 | 9 |Hold-to-delete| — |  |
 | 10 |Sheet scrolling| ✅ |  |
 | 11 |Dark mode| ✅ |  |

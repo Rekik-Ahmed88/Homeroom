@@ -69,7 +69,7 @@ I ran `nsh package` as above (with scratch paths instead of `~`). `nsh --help` i
 
 ## Results (Samsung SM-S938B, Android 17 (SDK 37), arm64, 4 KB pages; tested by the owner)
 
-**Verdict (owner):** "also a solid choice", works after the launch fix. IME, selection, paste, back, rotation, hold-to-delete all ✅ — the native-widget approach shows. Issues: **keyboard check partial (⚠️)**: the page scrolls up but the Room field is still under the keyboard; scrolling in the sheet closes it (cause not yet found: `closeOnSwipe` defaults to false in NSH, so it isn't the swipe-to-dismiss gesture; needs a `logcat` or screen recording).
+**Verdict (owner):** "also a solid choice", works after the launch fix. IME, selection, paste, back, rotation, hold-to-delete all ✅ — the native-widget approach shows. Issues: **keyboard check partial (⚠️)**: the page scrolls up but the Room field is still under the keyboard; scrolling *inside the Notes field* (long text, scrollbar visible) back toward the top closes the sheet (cause not yet found: `closeOnSwipe` defaults to false in NSH, so it isn't the swipe-to-dismiss gesture; the app now prints the close reason (`OpenChangeReason`) in the status line, retest pending).
 
 
 | # | Check | Result | Notes |
