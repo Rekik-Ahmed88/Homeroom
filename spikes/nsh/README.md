@@ -79,7 +79,7 @@ I ran `nsh package` as above (with scratch paths instead of `~`). `nsh --help` i
 | 3 | IME composition (Gboard) | ✅ |  |
 | 4 | Caret + selection | ✅ |  |
 | 5 | Paste / copy | ✅ |  |
-| 6 | Multi-line Notes | ⚠️ | scrolling closes the sheet |
+| 6 | Multi-line Notes | ⚠️ | A touch-drag inside a long Notes does not scroll it; it scrolls only by dragging the cursor handle. (The sheet-closing symptom was not seen in the round-4 recording.) |
 | 7 | Back gesture | ✅ |  |
 | 8 | Rotation | ✅ |  |
 | 9 | Hold-to-delete | ✅ |  |
@@ -91,3 +91,8 @@ I ran `nsh package` as above (with scratch paths instead of `~`). `nsh --help` i
 | 15 | Idle CPU | — |  |
 | 16 | TalkBack | — |  |
 | 17 | Desktop | — |  |
+
+### Round-4 findings (owner screen recording)
+
+- The sheet did not close while scrolling Notes in the recording; the close-reason status line was not triggered.
+- Scrolling a long Notes works only by dragging the text-cursor handle, not by dragging the text.

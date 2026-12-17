@@ -71,11 +71,11 @@ cargo-apk reads `[package.metadata.android]` in `Cargo.toml` (package id, label,
 |---|---|---|---|
 | 1 |Keyboard covers Room field?| ✅ | Flickable subtracts the keyboard and scrolls the focused field into view |
 | 2 | Keyboard show/hide | ✅ |  |
-| 3 | IME composition (Gboard) | ✅ |  |
+| 3 | IME composition (Gboard) | ❌ | With autocorrect/suggestions on, typing in Notes duplicates the in-progress word ("R" → "RRa" → "RRaRan"…); seen in a screen recording. Bug is in Slint 1.19.1's Android IME bridge, not app code (open upstream IME issues exist, e.g. composing-text reporting). Not checked whether Title is affected. Severity is the owner's call (was ✅ before this recording). |
 | 4 | Caret + selection | ✅ |  |
 | 5 | Paste / copy | ✅ |  |
-| 6 | Multi-line Notes | ⚠️ | scrolling down closes the sheet |
-| 7 | Back gesture | ⚠️ | scrolling back the sheet closes the app |
+| 6 | Multi-line Notes | ⚠️ | A touch-drag inside a long Notes cannot scroll it (sheet no longer closes after the scrim fix). |
+| 7 | Back gesture | ⚠️ | Back from the open sheet exits the whole app instead of closing the sheet (Slint doesn't route Back to the app; upstream reports exist for Back handling on Android). |
 | 8 | Rotation | ✅ |  |
 | 9 | Hold-to-delete | ✅ |  |
 | 10 | Sheet scrolling | ✅ |  |
@@ -86,3 +86,10 @@ cargo-apk reads `[package.metadata.android]` in `Cargo.toml` (package id, label,
 | 15 | Idle CPU | — |  |
 | 16 | TalkBack | — |  |
 | 17 | Desktop | — |  |
+
+### Round-4 findings (owner screen recordings)
+
+- Sheet no longer closes while scrolling Notes (scrim tap area now ends at the sheet).
+- **Touch-drag in Notes doesn't scroll it** (a drag moves the caret/selection instead).
+- **Autocorrect bug**, see check 3. Back exits the app, see check 7.
+- Upstream: Slint's own tracker has an issue titled *"Android: app crashes at startup with NDK < r30 since skia 0.157 (undefined libc++ symbols)"* (closed) — the same crash I worked around with the `__hash_memory` shim; per the title, building with NDK r30+ is the proper fix (not tried; NDK r30 not installed here).

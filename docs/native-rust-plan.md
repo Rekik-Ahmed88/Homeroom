@@ -84,6 +84,19 @@ Theme/palette + components first (button, input, select, date/time field, switch
 ### Phase 5 — Packaging and CI
 Replace `tauri build`, `tauri android build`, `scripts/prepare-android.sh` (ML Kit pins, ProGuard rules, manifest CAMERA patch), `patch-android-manifest.sh`, `build-appimage.sh` and the Release workflow with `cargo-apk`/`xbuild`/Gradle + AppImage/NSIS (or `cargo-packager`). Delete `src/`, `vite`, `package.json`, `src-tauri/capabilities`. The ML Kit workarounds go away unless the camera path keeps ML Kit.
 
+## Spike results (one phone: Samsung SM-S938B, Android 17; single tester)
+
+Details and per-check notes: [`spikes/README.md`](../spikes/README.md) and each spike's README. Interim read, not a final decision:
+
+| | Keyboard covers field (#1) | IME / autocorrect | Selection / paste | Back | Rotation | Notable problems |
+|---|---|---|---|---|---|---|
+| Rune | ✅ | ✅ | ✅ | ✅ (after tap-through fix) | ✅ (after upstream fix, pin bump) | 45.7 MB APK; pre-release framework |
+| NSH | ⚠️ page scrolls but field still under keyboard | ✅ | ✅ | ✅ | ✅ | long Notes only scrolls via cursor handle |
+| Slint | ✅ | ❌ autocorrect duplicates composing text | ✅ | ⚠️ exits the app | ✅ | no touch-scroll in long Notes; needed a libc++ shim to launch |
+| Dioxus (Blitz) | ❌ | ❌ | ❌ | ⚠️ | ✅ | text input on Android not usable yet |
+
+Both Rune and NSH had one launch/rotation bug each that came from my build setup or an older pinned revision rather than the app code; the Slint launch crash was an NDK/Skia mismatch. Not yet tested on any phone: TalkBack, desktop builds, any real app code (all four are one-screen spikes).
+
 ## Risks and open questions
 
 - **Android text input quality** is the single biggest risk (see Phase 1). A passing desktop prototype proves nothing here.
