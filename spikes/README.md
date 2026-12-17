@@ -7,7 +7,7 @@ never `com.homeroom.app`.
 
 | Spike | Linux build | Ran in a desktop window | Android APK built | Phone-tested |
 |---|---|---|---|---|
-| [Slint](slint/) | ✅ | ✅ (typing works) | ✅ built (arm64) | ✅ works after launch fix, #1 passes; open: **autocorrect duplicates typed text**, no touch-scroll in long Notes, Back exits app |
+| [Slint](slint/) | ✅ | ✅ (typing works) | ✅ built (arm64) | ✅ works after launch fix, #1 passes; dev Slint fixes autocorrect and cursor-drag scroll; Back-handling fix pending phone retest; no touch-scroll in long Notes |
 | [Rune](rune/) | ✅ | ❌ (headless snapshots + 3 tests only) | ✅ built (arm64) | ✅ works, #1 passes, rotation fixed (upstream fix; re-tested) |
 | [Dioxus-native](dioxus/) | ✅ | ✅ (typing works) | ✅ built (arm64) | ✅ runs; **fails keyboard-covers-field, autocorrect, selection, paste** |
 | [NSH](nsh/) | ✅ | ✅ (typing works; fonts load) | ✅ built (arm64) | ✅ works after launch fix; #1 partial; open: no touch-scroll in long Notes |

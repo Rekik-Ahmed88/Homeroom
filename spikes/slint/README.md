@@ -1,6 +1,6 @@
 # Spike: Slint
 
-Same screen as [`../SPEC.md`](../SPEC.md). Slint `1.19.1` (pinned `=1.19.1`), `.slint` UI + Rust glue.
+Same screen as [`../SPEC.md`](../SPEC.md). Slint dev head `7f1c0e2` (1.20.0-dev; 1.19.1 was the first round), `.slint` UI + Rust glue.
 
 - Licence: Slint 1.19.1 is `GPL-3.0-only OR Royalty-free-2.0 OR Software-3.0` (read from the crate's
   `Cargo.toml`), so the GPL option is compatible with Homeroom (GPL-3.0-only).
@@ -98,6 +98,6 @@ cargo-apk reads `[package.metadata.android]` in `Cargo.toml` (package id, label,
 
 `cargo apk build` with **NDK r30.0.16248370** links `__hash_memory` from its libc++ (r27c, r28c and r29 do not provide it), so the app-side shim added in round 2 was removed and the APK has no undefined `__ndk1` symbols (checked with `llvm-nm`). Matches the upstream issue *"Android: app crashes at startup with NDK < r30 since skia 0.157"*. On-phone retest of this build: pending.
 
-**Experiment (not committed as the default):** Slint's development head `7f1c0e25da6ae02d5c5dbfedf2e6549d2f90c1a6` (version 1.20.0-dev, 2026-12-17) also builds for Android with NDK r30 (7.5 MB). To rebuild it, set in `Cargo.toml`:
-`slint = { git = "https://github.com/slint-ui/slint", rev = "7f1c0e25da6ae02d5c5dbfedf2e6549d2f90c1a6", features = ["backend-android-activity-06"] }` and
-`slint-build = { git = "https://github.com/slint-ui/slint", rev = "7f1c0e25da6ae02d5c5dbfedf2e6549d2f90c1a6" }`. It contains several Android fixes after 1.19.1 (touch cancelled by the system no longer fires `clicked`, mouse-wheel handling, stopped-activity drawing, FemtoVG renderer on Android), but none that I could see targeting the autocorrect-duplication bug. Phone result: pending.
+### Round 6: dev pin is now the default; Back handling
+
+`Cargo.toml` now pins Slint's development head `7f1c0e25da6ae02d5c5dbfedf2e6549d2f90c1a6` (1.20.0-dev, GPL option). Phone result (owner): the **autocorrect duplication is fixed** and long Notes can be scrolled by dragging the cursor (same as NSH). **Back from the sheet still exited the app**, so `ui/app.slint` now wraps the screen in a root `FocusScope` that, while the sheet is open, handles the Back key (Slint delivers Android Back as key text `U+F748`; Escape also works on desktop), closes the sheet and returns `accept`. A 400 ms guard swallows a second Back event (upstream reports Android 16+ can deliver one gesture twice). The status line reads *Sheet closed by: Back* when the handler fires. Verified on desktop with Escape; phone retest pending.

@@ -67,6 +67,34 @@ export component App inherits Window {
     init => { Palette.color-scheme = Theme.dark ? ColorScheme.dark : ColorScheme.light; }
     changed dark => { Palette.color-scheme = Theme.dark ? ColorScheme.dark : ColorScheme.light; }
 
+    // Android Back arrives as a key event whose text is U+F748 (Qt's Key_Back); Escape is the desktop
+    // equivalent. With the sheet open it closes the sheet; otherwise it is rejected, so the system
+    // handles it (leaves the app). Everything below lives inside this scope so key events from the
+    // text fields bubble up to it.
+    changed sheet-open => { if root.sheet-open { back-scope.focus(); } }
+    // Upstream reports that on Android 16+ one Back press can arrive twice (key event + back callback).
+    // After closing the sheet, swallow a second Back for 400 ms so it does not also exit the app.
+    property <bool> swallow-back: false;
+    Timer {
+        interval: 400ms;
+        running: root.swallow-back;
+        triggered => { root.swallow-back = false; }
+    }
+    back-scope := FocusScope {
+        init => { self.focus(); }
+        key-pressed(event) => {
+            if (root.swallow-back && event.text == "\u{F748}") {
+                return accept;
+            }
+            if (root.sheet-open && (event.text == "\u{F748}" || event.text == Key.Escape)) {
+                root.status = "Sheet closed by: Back";
+                root.sheet-open = false;
+                root.swallow-back = true;
+                return accept;
+            }
+            return reject;
+        }
+
     // ---------------- main page
     VerticalLayout {
         padding: 24px;
@@ -309,5 +337,6 @@ export component App inherits Window {
                 }
             }
         }
+    }
     }
 }

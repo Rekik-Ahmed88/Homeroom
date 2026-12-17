@@ -18,10 +18,11 @@ path = "src/main.rs"
 [dependencies]
 # Slint 1.19.1 is GPL-3.0-only OR Royalty-free-2.0 OR Software-3.0, so the GPL option fits Homeroom.
 # "backend-android-activity-06" is a no-op off Android; the APK activity must be NativeActivity.
-slint = { version = "=1.19.1", features = ["backend-android-activity-06"] }
+# Pinned to a development commit (1.20.0-dev): 1.19.1 duplicates text while typing with autocorrect on (Android IME bug, fixed on dev).
+slint = { git = "https://github.com/slint-ui/slint", rev = "7f1c0e25da6ae02d5c5dbfedf2e6549d2f90c1a6", features = ["backend-android-activity-06"] }
 
 [build-dependencies]
-slint-build = "=1.19.1"
+slint-build = { git = "https://github.com/slint-ui/slint", rev = "7f1c0e25da6ae02d5c5dbfedf2e6549d2f90c1a6" }
 
 [package.metadata.android]
 package = "com.homeroom.spike.slint"
