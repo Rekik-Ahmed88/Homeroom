@@ -4,6 +4,23 @@ use std::{cell::Cell, rc::Rc, time::Duration};
 
 slint::include_modules!();
 
+/// Android workaround: the Skia prebuilt that Slint's Android backend links references
+/// `std::__ndk1::__hash_memory(const void*, size_t)`, which the NDK's libc++ (r27, r28c and r29 all
+/// checked) does not define, so `dlopen` fails at launch ("cannot locate symbol
+/// _ZNSt6__ndk113__hash_memoryEPKvm"). libc++ only needs it to be a deterministic hash within the
+/// process, so provide FNV-1a here. Remove if a future Slint/skia-safe fixes this.
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub extern "C" fn _ZNSt6__ndk113__hash_memoryEPKvm(ptr: *const u8, len: usize) -> usize {
+    let bytes = if ptr.is_null() { &[][..] } else { unsafe { std::slice::from_raw_parts(ptr, len) } };
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in bytes {
+        h ^= *b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    h as usize
+}
+
 /// Hold-to-delete: press for HOLD_MS to confirm; progress is driven here so the
 /// UI file stays declarative.
 const HOLD_MS: u64 = 800;

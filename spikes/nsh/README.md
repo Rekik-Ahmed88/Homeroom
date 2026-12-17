@@ -26,7 +26,7 @@ registered with `asset!(...)` `FontAsset`s.
 | Run on a Linux desktop | ✅ ran in a real GTK window (Xvfb): main page + sheet (native `sheet()`) render; tapping opens the sheet; **typing into Title works** |
 | **Fonts** | ✅ Fraunces heading + Figtree body load under `cargo run` (see below for the cause of the earlier failure) |
 | Keyboard-avoidance/IME | ❌ not testable on desktop |
-| `nsh package --target android --abi arm64-v8a` | ✅ **APK built** (7.5 MB, `com.homeroom.spike.nsh`, arm64-v8a, `com.longbridge.nsh.AppActivity`; nsh-cli 0.10.0; 13m45s cold incl. the nsh runtime crate). Needed the manual runtime step below. Installed/launched nowhere. `nsh run` not tried |
+| `nsh package --target android --abi arm64-v8a` | ✅ **APK built** (7.5 MB, `com.homeroom.spike.nsh`, arm64-v8a, `com.longbridge.nsh.AppActivity`; nsh-cli 0.10.0; 13m45s cold incl. the nsh runtime crate). Needed the manual runtime step below. **crashed at launch on the phone** (SM-S938B, Android 17): `UnsatisfiedLinkError: No implementation found for Native.setMediaSession`. Cause (my mistake): the Java runtime (`classes.dex`) came from NSH's main branch while the native library is the published 0.10.0. Rebuilt the dex from the 0.10.0 crate's own `java/` sources; rebuilt APK **not yet tested on the phone**. `nsh run` not tried |
 | On a phone | ❌ not run |
 
 ![sheet](shots/sheet-light.png)
@@ -54,6 +54,8 @@ cd spikes/nsh
 # The crates.io CLI has no prebuilt Android runtime (it looks for it under ~/.cargo/android/bin and, I
 # assume, would download it from the blocked nsh.dev). Build the Java half (classes.dex) from an nsh checkout:
 git clone --depth 1 https://github.com/longbridge/nsh ~/nsh                       # I used a default-branch checkout whose Cargo.toml says 0.10.0
+# IMPORTANT: the Java half must match the 0.10.0 crates. Use the Java sources shipped in the crates.io package, not the checkout's:
+rm -rf ~/nsh/crates/nsh-platform-android/java && cp -r ~/.cargo/registry/src/*/nsh-platform-android-0.10.0/java ~/nsh/crates/nsh-platform-android/java
 (cd ~/nsh && cargo xtask android --release --dex-only)                         # -> ~/nsh/target/android/release
 mkdir -p ~/nsh-runtime/android && cp -r ~/nsh/target/android/release ~/nsh-runtime/android/release
 export NSH_RUNTIME=~/nsh-runtime

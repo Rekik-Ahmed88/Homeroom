@@ -7,15 +7,14 @@ never `com.homeroom.app`.
 
 | Spike | Linux build | Ran in a desktop window | Android APK built | Phone-tested |
 |---|---|---|---|---|
-| [Slint](slint/) | ✅ | ✅ (typing works) | ✅ built (arm64) | ❌ |
-| [Rune](rune/) | ✅ | ❌ (headless snapshots + 2 tests only) | ✅ built (arm64) | ❌ |
-| [Dioxus-native](dioxus/) | ✅ | ✅ (typing works) | ✅ built (arm64) | ❌ |
-| [NSH](nsh/) | ✅ | ✅ (typing works; fonts load) | ✅ built (arm64) | ❌ |
+| [Slint](slint/) | ✅ | ✅ (typing works) | ✅ built (arm64) | ❌ crashed at launch; workaround built, retest pending |
+| [Rune](rune/) | ✅ | ❌ (headless snapshots + 3 tests only) | ✅ built (arm64) | ✅ works; keyboard check passes; minor bugs (back, rotation) |
+| [Dioxus-native](dioxus/) | ✅ | ✅ (typing works) | ✅ built (arm64) | ✅ runs; **fails keyboard-covers-field, autocorrect, selection, paste** |
+| [NSH](nsh/) | ✅ | ✅ (typing works; fonts load) | ✅ built (arm64) | ❌ crashed at launch; rebuilt, retest pending |
 
-All four now build an **arm64-v8a APK** (SDK platform 35, NDK r27c, in the Linux sandbox; commands in each README).
-**None has been installed or launched**: the sandbox has no `/dev/kvm`, and the Android emulator refuses arm64
-images on an x86 host, so there is no way to run them here. Treat "APK built" as "compiles, links and packages
-with the right package id", not "works". Each README has an empty results table for the phone run.
+All four build an **arm64-v8a APK** (commands in each README). Phone results (Samsung SM-S938B, Android 17):
+Rune and Dioxus run; Slint and NSH crashed at launch (causes found from the logcat and worked around, retest pending).
+The sandbox itself cannot run any of them (no KVM; the emulator refuses arm64 images on x86).
 
 Sizes (release, arm64 only): Slint 7.4 MB, NSH 7.5 MB, Dioxus 9.5 MB, Rune 45.7 MB (Rune bundles its Kotlin host,
 runtime and a larger native lib; `--compact` may shrink it, untested).

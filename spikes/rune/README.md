@@ -81,24 +81,27 @@ adb logcat -s Rune
 `rune android build` reads `AndroidManifest.xml` and `rune.toml`. If it can't find the Kotlin host, pass
 `--rune-kotlin-dir <rune checkout>/crates/rune/android/src/main/java`. For a smaller APK add `--compact`.
 
-## Results (fill in on a phone; see SPEC.md checklist)
+## Results (Samsung SM-S938B, Android 17 (SDK 37), arm64, 4 KB pages; tested by the owner)
+
+**Verdict (owner):** usable, with small bugs. ✅ on the core keyboard/IME/selection/paste checks. Bugs: tapping a non-interactive part of the sheet closed it (*fixed after this test: panel now absorbs taps, with a regression test; not re-tested on the phone*); Back gesture made the app unresponsive; rotating with the sheet open broke the layout (*both not yet investigated*). Hold-to-delete, TalkBack and desktop not tested. Checks 13 and 15: cold start TotalTime in ms, idle CPU judged OK.
+
 
 | # | Check | Result | Notes |
 |---|---|---|---|
-| 1 | Keyboard covers Room field? | | try Title → Room (keyboard already up) and cold tap into Room |
-| 2 | Keyboard show/hide | | |
-| 3 | IME composition (Gboard) | | |
-| 4 | Caret + selection | | Rune draws native selection handles + magnifier |
-| 5 | Paste / copy | | |
-| 6 | Multi-line Notes | | |
-| 7 | Back gesture | | Rune maps Back to Escape first (blurs field / closes sheet) |
-| 8 | Rotation | | |
-| 9 | Hold-to-delete | | |
-| 10 | Sheet scrolling | | |
-| 11 | Dark mode | | |
-| 12 | Fonts | | |
-| 13 | Cold start (ms) | | |
-| 14 | APK size (MB) | | |
-| 15 | Idle CPU | | Rune advertises "at-rest frames: the window draws none" |
-| 16 | TalkBack | | Rune ships an `AccessibilityNodeProvider` bridge |
-| 17 | Desktop | | |
+| 1 |Keyboard covers Room field?| ✅ | Room field stays visible above the keyboard (the key test). |
+| 2 |Keyboard show/hide| ✅ |  |
+| 3 |IME composition (Gboard)| ✅ | keyboard used not recorded |
+| 4 |Caret + selection| ✅ |  |
+| 5 |Paste / copy| ✅ |  |
+| 6 |Multi-line Notes|  |  |
+| 7 |Back gesture| ⚠️ | The app becomes irresppnsive |
+| 8 |Rotation| ⚠️ | rotates but the layout breaks |
+| 9 |Hold-to-delete| — |  |
+| 10 |Sheet scrolling| ✅ |  |
+| 11 |Dark mode| ✅ |  |
+| 12 |Fonts| ✅ |  |
+| 13 |Cold start (ms)| ✅ | 101 ms (`am start -W` TotalTime) |
+| 14 |APK size (MB)| ✅ | 45.7 MB |
+| 15 |Idle CPU| ✅ |  |
+| 16 |TalkBack| — |  |
+| 17 |Desktop| — |  |

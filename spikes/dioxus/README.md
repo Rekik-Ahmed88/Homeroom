@@ -67,24 +67,27 @@ cargo apk run --release --lib --target aarch64-linux-android --no-default-featur
 cargo apk run --release --lib --target aarch64-linux-android --no-default-features --features cpu
 ```
 
-## Results (fill in on a phone; see SPEC.md checklist)
+## Results (Samsung SM-S938B, Android 17 (SDK 37), arm64, 4 KB pages; tested by the owner)
+
+**Verdict:** the keyboard-avoidance check (#1) **fails**, and Samsung-keyboard autocorrect, caret/selection and copy/paste do not work (checks 3–5) — as expected for a pre-1.0 renderer whose Android text input I could not verify. Rendering, fonts, scrolling, dark mode, rotation and performance are fine. Back closes the keyboard but not the sheet. Hold-to-delete works with a glitch (not described). Not tested: TalkBack, desktop. Checks 13 and 15: cold start TotalTime in ms, idle CPU judged OK.
+
 
 | # | Check | Result | Notes |
 |---|---|---|---|
-| 1 | Keyboard covers Room field? | | |
-| 2 | Keyboard show/hide | | |
-| 3 | IME composition (Gboard) | | |
-| 4 | Caret + selection | | |
-| 5 | Paste / copy | | |
-| 6 | Multi-line Notes | | |
-| 7 | Back gesture | | |
-| 8 | Rotation | | |
-| 9 | Hold-to-delete | | |
-| 10 | Sheet scrolling | | |
-| 11 | Dark mode | | |
-| 12 | Fonts | | |
-| 13 | Cold start (ms) | | |
-| 14 | APK size (MB) | | |
-| 15 | Idle CPU | | |
-| 16 | TalkBack | | |
-| 17 | Desktop | | |
+| 1 |Keyboard covers Room field?| ❌ |  |
+| 2 |Keyboard show/hide| ✅ |  |
+| 3 |IME composition (Gboard)| ❌ | I am using samsung keyboard and autocorrect is not working |
+| 4 |Caret + selection| ❌ |  |
+| 5 |Paste / copy| ❌ |  |
+| 6 |Multi-line Notes| ✅ |  |
+| 7 |Back gesture| ⚠️ | Closes the keyboard but not the sheet |
+| 8 |Rotation| ✅ |  |
+| 9 |Hold-to-delete| ⚠️ |  |
+| 10 |Sheet scrolling| ✅ |  |
+| 11 |Dark mode| ✅ |  |
+| 12 |Fonts| ✅ |  |
+| 13 |Cold start (ms)| ✅ | 83 ms (`am start -W` TotalTime) |
+| 14 |APK size (MB)| ✅ | 9.5 MB |
+| 15 |Idle CPU| ✅ |  |
+| 16 |TalkBack| — |  |
+| 17 |Desktop| — |  |

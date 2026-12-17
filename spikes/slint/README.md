@@ -29,7 +29,7 @@ Everything in SPEC.md except:
 | `cargo build` on Linux x86_64 (Slint 1.19.1, default winit + femtovg backend) | ✅ compiled (2m06s cold) |
 | Run on a Linux desktop | ✅ ran in a real X11 window (Xvfb, software rendering): main page + sheet render, Fraunces/Figtree load, tapping opens the sheet, **typing into Title works** (`xdotool`; see `shots/`) |
 | Desktop only: keyboard-avoidance/IME | ❌ not testable on desktop (no soft keyboard) |
-| `cargo apk build --release --lib --target aarch64-linux-android` | ✅ **APK built** (7.4 MB, `com.homeroom.spike.slint`, arm64-v8a, NativeActivity, minSdk 26; cargo-apk 0.10.0, NDK r27c, platform 35; 2m11s cold) — installed/launched nowhere |
+| `cargo apk build --release --lib --target aarch64-linux-android` | ✅ **APK built** (7.4 MB, `com.homeroom.spike.slint`, arm64-v8a, NativeActivity, minSdk 26; cargo-apk 0.10.0, NDK r27c, platform 35; 2m11s cold) — **crashed at launch on the phone** (SM-S938B, Android 17): `UnsatisfiedLinkError … cannot locate symbol _ZNSt6__ndk113__hash_memoryEPKvm`. Cause: the Skia prebuilt that Slint's Android backend always links references that libc++ function; NDK r27c, r28c and r29 libc++ do not define it. Worked around by defining it in `src/lib.rs`; rebuilt APK **not yet tested on the phone** |
 | On a phone | ❌ not run |
 
 ![main](shots/main-light.png) ![sheet](shots/sheet-light.png) ![typed](shots/typed-title.png)

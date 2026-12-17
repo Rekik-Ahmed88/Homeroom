@@ -453,6 +453,9 @@ fn sheet(s: &State, cx: &mut Cx<State>, p: &Pal) -> El {
         )
         .child(body_col)
         .child(footer)
+        // Absorb taps on the panel's non-interactive areas so they don't fall through to the backdrop
+        // (found on a phone: tapping the sheet closed it).
+        .on_press(|_s: &mut State| {})
         .on_escape(|s: &mut State, _tx| s.close_sheet());
 
     el().key("backdrop")
@@ -550,5 +553,32 @@ mod tests {
         rt.frame(1.0 / 60.0);
         assert!(!rt.state.sheet_open);
         assert!(rt.state.status.starts_with("Saved:"));
+    }
+
+    /// Reported on a phone: tapping a non-interactive part of the sheet closed it, because the tap
+    /// fell through to the backdrop's `on_press`. Tapping the heading area must keep it open;
+    /// tapping the backdrop above the sheet must still close it.
+    #[test]
+    fn tapping_inside_the_sheet_keeps_it_open_but_the_backdrop_closes_it() {
+        let (w, h) = (360.0_f32, 800.0_f32);
+        let mut rt = Runtime::new(
+            State { sheet_open: true, ..State::default() },
+            view,
+            (w, h),
+            Env::new(false, 3.0),
+        );
+        rt.frame(0.0);
+        let ([sx, sy, sw, _], _) = rt.presented("sheet").expect("sheet laid out");
+        // The 56 pt heading strip at the top of the panel: not interactive.
+        let (x, y) = (sx + sw / 2.0, sy + 28.0);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.sheet_open, "tapping the sheet heading must not close the sheet");
+        // Above the sheet (the dimmed backdrop).
+        rt.pointer_down(w / 2.0, 20.0);
+        rt.pointer_up(w / 2.0, 20.0);
+        rt.frame(1.0 / 60.0);
+        assert!(!rt.state.sheet_open, "tapping the backdrop closes the sheet");
     }
 }
