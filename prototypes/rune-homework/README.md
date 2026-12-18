@@ -44,7 +44,7 @@ keyboard, writing and reloading the file, backup import, empty state).
 | Headless render (`cargo run -- --scene list --snap x.png`; scenes: list, list-dark, done, new, edit, edit-dark, empty) | ✅ looked at light + dark + edit + done; see `shots/` |
 | `rune android build --release --abi arm64-v8a` | ✅ APK built, 45.7 MB, arm64-v8a, `dev.rune.RuneActivity` |
 | Real desktop window | ❌ not run (no GPU/display here) |
-| On a phone | ❌ not yet. Things to try: see below |
+| On a phone (owner, SM-S938B) | ✅ "works flawlessly": renders perfectly, very responsive, no bugs seen in simple testing. Not covered: TalkBack, long-session use, large data sets, time zones |
 
 ![list](shots/list.png) ![edit](shots/edit.png)
 

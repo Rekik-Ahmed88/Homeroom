@@ -97,6 +97,8 @@ Details and per-check notes: [`spikes/README.md`](../spikes/README.md) and each 
 
 Both Rune and NSH had one launch/rotation bug each that came from my build setup or an older pinned revision rather than the app code; the Slint launch crash was an NDK/Skia mismatch. Not yet tested on any phone: TalkBack, desktop builds, any real app code (all four are one-screen spikes).
 
+**Prototype (Rune):** the real Homework screen (list, filters, grouping, add/edit/delete sheet, JSON persistence, reads the web app's backup format) is in [`prototypes/rune-homework/`](../prototypes/rune-homework/README.md). Owner tested it on the phone: works flawlessly, renders perfectly, very responsive. Known gaps to close before a port: local time zone on Android (today is UTC), a reusable select / date picker / timed toast kit, reminder notifications, TalkBack, desktop window run.
+
 ## Risks and open questions
 
 - **Android text input quality** is the single biggest risk (see Phase 1). A passing desktop prototype proves nothing here.
