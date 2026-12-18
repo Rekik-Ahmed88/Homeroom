@@ -23,11 +23,12 @@ snapshots = ["rune/devtools"]
 [dependencies]
 # Rune is pre-release: pin a rev of `dev`. Default features are off: the app has no media, web,
 # PDF, spell-check, devtools or image codecs. `headless` is what the `--snap` screenshot scenes
-# and the tests run on.
+# and the tests run on. `metal-wgsl-compiler` (despite the name) is what switches on the WGSL
+# compiler Direct3D 12 falls back to on Windows.
 rune = { git = "https://github.com/anomalyco/rune", rev = "c0afcc3f66b9b59cdaa91c6362d74f20266d15b7", default-features = false, features = [
-    "a11y-tree", "accessibility", "cpu-boot", "desktop-shell", "dbus", "headless", "partial-damage",
-    "retained-paint", "svg", "svg-raster", "text-edit", "text-full", "uber-shaders", "wayland-csd-frame",
-    "wayland-csd-title", "x11",
+    "a11y-tree", "accessibility", "cpu-boot", "dbus", "desktop-shell", "headless", "metal-wgsl-compiler",
+    "partial-damage", "retained-paint", "svg", "svg-raster", "text-edit", "text-full", "uber-shaders",
+    "wayland-csd-frame", "wayland-csd-title", "x11",
 ] }
 # System notifications (Android NotificationManager, Linux D-Bus, Windows toasts); same repo and rev.
 rune-notify = { git = "https://github.com/anomalyco/rune", rev = "c0afcc3f66b9b59cdaa91c6362d74f20266d15b7" }

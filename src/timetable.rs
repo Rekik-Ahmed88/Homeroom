@@ -450,7 +450,7 @@ pub(crate) fn sheet(s: &State, f: &PeriodForm, cx: &mut Cx<State>, p: &Pal) -> E
         .child(subject)
         .child(field_label("Day", p))
         .child(days)
-        .child(text(DAY_FULL[f.day as usize]).font(small()).color(p.muted))
+        .child(text(DAY_FULL[(f.day as usize).min(DAY_FULL.len() - 1)]).font(small()).color(p.muted))
         .child(field_label("Time", p))
         .child(time_row("start", "Starts", f.start, p, |f, v| f.start = v))
         .child(time_row("end", "Ends", f.end, p, |f, v| f.end = v))

@@ -2043,3 +2043,19 @@ fn the_theme_chips_set_the_theme_and_keep_it_across_a_restart() {
     assert_eq!(saved.settings.theme, "dark", "written to the data file, so a backup carries it");
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn a_class_with_an_impossible_weekday_from_a_backup_cannot_crash_the_sheet() {
+    // Backups are not validated for `day`; the grid only draws 0..=6, but a notification or a
+    // hand-edited file can still point at such a class.
+    let mut state = State::new(model::sample(today()), today(), None);
+    state.tab = Tab::Timetable;
+    let id = state.data.add_period(
+        model::PeriodDraft { subject_id: "sub-math".into(), day: 9, start: 600, end: 660, room: String::new() },
+        model::Stamp { unix_ms: 1, seq: 0 },
+    );
+    state.open_period_sheet(Some(id), 0);
+    let mut rt = rt_with(state);
+    frames(&mut rt, 40);
+    assert!(has(&rt, "psheet"), "the sheet opens instead of panicking");
+}
