@@ -8,9 +8,9 @@ rev as `../../spikes/rune`. One crate for desktop and Android. Android package i
   Phone-tested by the owner: "works flawlessly".
 - **Timetable** (`src/timetable.rs`): `src/routes/timetable.tsx`, `period-form.tsx`. Phone-tested by the owner: works.
 - **Reminders** (`src/reminders.rs`, `src/settings.rs`, `src/os.rs`): `src/lib/reminders.ts`, `notify.ts`, `notification-settings.tsx`, `settings/reminders-section.tsx`. Phone-tested by the owner (build 2): works.
-- **Exams** (`src/exams.rs`, `src/study.rs`): `src/routes/exams.tsx`, `exam-card.tsx`, `exam-form.tsx`. **New, not yet phone-tested.**
-- **Attendance** (`src/attendance.rs`, `src/study.rs`): `src/routes/attendance.tsx`, `attendance-mark.tsx`. **New, not yet phone-tested.**
-- **Closed-app reminders** (`src/background.rs`, `android/…/Background.kt`): no web equivalent (the web app only reminds while open). **New, not yet phone-tested; the part most likely to need a fix.**
+- **Exams** (`src/exams.rs`, `src/study.rs`): `src/routes/exams.tsx`, `exam-card.tsx`, `exam-form.tsx`. Phone-tested by the owner: all checks pass.
+- **Attendance** (`src/attendance.rs`, `src/study.rs`): `src/routes/attendance.tsx`, `attendance-mark.tsx`. Phone-tested by the owner: all checks pass.
+- **Closed-app reminders** (`src/background.rs`, `android/…/Background.kt`): no web equivalent (the web app only reminds while open). Phone-tested by the owner: all checks pass.
 
 ## Homework
 
@@ -156,7 +156,7 @@ TalkBack work, a configurable time for the closed-app homework/exam reminders.
 | Timetable on a phone (owner, SM-S938B) | ✅ works; the now-line matches the clock (local time zone confirmed) and tapping empty space adds a class on that day. Other checklist items not individually reported |
 | Reminders on a phone, build 1 (owner, SM-S938B) | Passed: test notification, tap to open, homework reminders, bell, master switch off/on, closed-app (nothing, as expected). **Failed:** the Enable button never showed Android's permission dialog (turning it on in system settings worked); a class reminder never showed (no toast, no notification) |
 | Reminders, build 2 (owner, SM-S938B) | ✅ Permission dialog now appears; Allow → "On", Deny → "Blocked in system settings". Class reminder works (build 1's miss was the tester looking at Monday instead of the current day, not a bug). Closed-app delivery still not covered by design |
-| Exams, Attendance, closed-app reminders on a phone | ❌ not yet. In particular nothing here can fire an `AlarmManager` alarm, so **the closed-app path (alarm → receiver → notification → tap) has only been compiled, never run** |
+| Exams, Attendance, closed-app reminders on a phone (owner, SM-S938B) | ✅ "all tests pass" on the new build: the Exams, Attendance (incl. Back inside a subject) and Closed-app reminders checklists, with the alarm → receiver → notification → tap path running on the device. Per-step details weren't reported |
 | Real desktop window | ❌ not run (no GPU/display here) |
 
 ![timetable](shots/timetable.png) ![class](shots/class-edit.png) ![settings](shots/settings.png)
