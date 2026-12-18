@@ -1,17 +1,43 @@
 package com.homeroom.proto.rune
 
+import android.content.Intent
 import android.os.Bundle
 import dev.rune.RuneActivity
+import java.io.File
 
 /**
- * Rune's activity plus two hooks `rune-notify` needs and Rune's own host doesn't provide: it must be
- * told which Activity is live (to show the notification permission dialog), and it must be told the
- * dialog's answer. Both go to the Rust library (see `android_glue` in lib.rs).
+ * Rune's activity plus what the app needs from the host:
+ *  - `rune-notify` must be told which Activity is live (to show the notification permission dialog)
+ *    and what the dialog answered; Rune's own host does neither.
+ *  - Closed-app reminders: arm the plan (`Background.kt`) whenever the app is left, and pass a tapped
+ *    notification on to the Rust app.
+ * The Rust side of the three native calls is in `src/os.rs`.
  */
 class HomeroomActivity : RuneActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState) // loads the native library
         nativeActivity(true)
+        handleTap(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleTap(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        Background.resumed = true
+    }
+
+    override fun onPause() {
+        Background.resumed = false
+        // The app wrote its latest plan before this point (it does so after every change).
+        try {
+            Background.arm(applicationContext)
+        } catch (e: Exception) {
+        }
+        super.onPause()
     }
 
     override fun onDestroy() {
@@ -30,6 +56,21 @@ class HomeroomActivity : RuneActivity() {
         nativePermissionResult(requestCode, code)
     }
 
+    /** A tap on a notification shown by the receiver carries what it was about. */
+    private fun handleTap(intent: Intent?) {
+        val kind = intent?.getStringExtra(Background.EXTRA_KIND) ?: return
+        val id = intent.getStringExtra(Background.EXTRA_ID) ?: return
+        intent.removeExtra(Background.EXTRA_KIND)
+        try {
+            val dir = Background.dir(applicationContext)
+            dir.mkdirs()
+            File(dir, "open-request.txt").writeText("$kind\t$id\n")
+            nativeOpenRequested()
+        } catch (e: Exception) {
+        }
+    }
+
     private external fun nativeActivity(live: Boolean)
     private external fun nativePermissionResult(requestCode: Int, result: Int)
+    private external fun nativeOpenRequested()
 }

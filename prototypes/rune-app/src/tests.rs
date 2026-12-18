@@ -554,6 +554,12 @@ fn settings_tab_switch_and_steppers_change_the_rules() {
     assert_eq!(rt.state.data.settings.class_reminder_minutes, None, "below 0 = off");
     tap(&mut rt, "rem-hw-p");
     assert_eq!(rt.state.data.settings.homework_reminder_days, Some(2));
+    tap(&mut rt, "rem-ex-p");
+    assert_eq!(rt.state.data.settings.exam_reminder_days, Some(2));
+    tap(&mut rt, "rem-ex-m");
+    tap(&mut rt, "rem-ex-m");
+    tap(&mut rt, "rem-ex-m");
+    assert_eq!(rt.state.data.settings.exam_reminder_days, None, "2 → 1 → 0 → off");
     // Master off hides the steppers; on again restores defaults and re-checks.
     tap(&mut rt, "rem-master");
     assert!(!rt.state.data.settings.reminders_enabled && !has(&rt, "rem-class-p"));
@@ -856,4 +862,95 @@ fn the_five_tabs_all_fit_and_switch() {
         tap(&mut rt, key);
         assert!(rt.state.tab == tab);
     }
+}
+
+// ---------------------------------------------------------------- closed-app reminders
+
+fn bg_dir(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("homeroom-bg-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn plan_on_disk(dir: &std::path::Path) -> Vec<background::Planned> {
+    serde_json::from_str(&std::fs::read_to_string(dir.join("alarms.json")).unwrap()).unwrap()
+}
+
+#[test]
+fn the_plan_is_written_for_kotlin_and_rewritten_only_when_it_changes() {
+    let dir = bg_dir("plan");
+    let mut s = State::new(model::sample(today()), today(), Some(dir.join("homework.json")));
+    let now = background::local_ms(today(), 8 * 60, 0);
+    s.sync_background(now, 0);
+    let plan = plan_on_disk(&dir);
+    assert!(!plan.is_empty() && plan.windows(2).all(|w| w[0].at <= w[1].at));
+    assert_eq!(plan[0].key, "class:p13");
+
+    // Unchanged → not rewritten (the file's contents stay, even if we corrupt it to check).
+    std::fs::write(dir.join("alarms.json"), "[]").unwrap();
+    s.sync_background(now, 0);
+    assert_eq!(std::fs::read_to_string(dir.join("alarms.json")).unwrap(), "[]");
+
+    // Marking homework done removes its entries from the plan.
+    s.toggle("h3");
+    s.sync_background(now, 0);
+    assert!(plan_on_disk(&dir).iter().all(|p| p.key != "h3"));
+    // Reminders off → empty plan.
+    s.set_reminders_master(false);
+    s.sync_background(now, 0);
+    assert!(plan_on_disk(&dir).is_empty());
+}
+
+#[test]
+fn the_background_test_button_plans_one_notification_a_minute_out() {
+    let dir = bg_dir("test");
+    let mut s = State::new(model::sample(today()), today(), Some(dir.join("homework.json")));
+    let now = background::local_ms(today(), 8 * 60, 0);
+    s.bg_test = Some(now + 60_000);
+    s.sync_background(now, 0);
+    let plan = plan_on_disk(&dir);
+    let t = plan.iter().find(|p| p.key == "bgtest").expect("test entry");
+    assert_eq!((t.at, t.kind.as_str()), (now + 60_000, "test"));
+    // After it has passed it drops out and the state forgets it.
+    s.sync_background(now + 130_000, 0);
+    assert!(s.bg_test.is_none());
+    assert!(plan_on_disk(&dir).iter().all(|p| p.key != "bgtest"));
+}
+
+#[test]
+fn what_kotlin_showed_is_not_shown_again_and_a_tap_opens_the_item() {
+    let dir = bg_dir("fired");
+    let mut s = reminder_state();
+    s.path = Some(dir.join("homework.json"));
+    // Kotlin showed h3's reminder and the 09:00 class while the app was closed.
+    std::fs::write(dir.join("fired-1.txt"), "h3\t2026-12-18:2026-12-17\n").unwrap();
+    std::fs::write(dir.join("fired-2.txt"), "class:p13\t2026-12-17\n").unwrap();
+    std::fs::write(dir.join("alarm-status.txt"), "7 alarm(s), exact").unwrap();
+    s.tick(0.0, (today(), 8 * 60 + 50));
+    assert!(s.outbox.iter().all(|r| r.item_id != "h3" && r.item_id != "p13"), "already shown by the receiver");
+    assert!(s.outbox.iter().any(|r| r.item_id == "h2"), "h2 was not");
+    assert!(!dir.join("fired-1.txt").exists() && !dir.join("fired-2.txt").exists(), "consumed");
+    assert_eq!(s.bg_status, "7 alarm(s), exact");
+    // It was also persisted, so a restart agrees.
+    let saved: reminders::Seen = serde_json::from_str(&std::fs::read_to_string(dir.join("reminders-seen.json")).unwrap()).unwrap();
+    assert_eq!(saved.get("h3").map(String::as_str), Some("2026-12-18:2026-12-17"));
+
+    // A tap on a notification shown while closed.
+    std::fs::write(dir.join("open-request.txt"), "exam\tex3\n").unwrap();
+    s.tick(1.0, (today(), 8 * 60 + 51));
+    assert!(s.tab == Tab::Exams && s.exam_sheet);
+    assert!(!dir.join("open-request.txt").exists());
+}
+
+#[test]
+fn the_settings_card_summarises_the_plan() {
+    let mut rt = rt_with(reminder_state());
+    rt.state.sync_background(background::local_ms(today(), 8 * 60, 0), 0);
+    tap(&mut rt, "nav-settings");
+    assert!(has(&rt, "bg-summary") && has(&rt, "bg-test") && has(&rt, "bg-status"));
+    scroll_to_end_of(&mut rt, "settings-screen"); // the button is below the fold on a small phone
+    tap(&mut rt, "bg-test");
+    assert!(rt.state.bg_test.is_some());
+    assert!(rt.state.toast.as_deref().unwrap_or("").contains("leave the app"));
 }

@@ -3,6 +3,7 @@
 
 use rune::{El, ScrollSpec, col, el, row, spacer, text};
 
+use crate::background;
 use crate::os::{self, Perm};
 use crate::reminders::{self, Kind, Reminder, step};
 use crate::ui::*;
@@ -39,9 +40,85 @@ impl State {
     fn persist_seen(&mut self) {
         let Some(path) = self.path.as_ref().map(|p| p.with_file_name("reminders-seen.json")) else { return };
         if let Ok(json) = serde_json::to_string(&self.seen) {
-            let _ = std::fs::create_dir_all(path.parent().unwrap_or(std::path::Path::new(".")));
-            let _ = std::fs::write(path, json);
+            write_atomic(&path, &json);
         }
+    }
+
+    /// The plan for a closed app, written next to the data when it changes. Android arms alarms
+    /// from it when the app is left (see background.rs).
+    pub(crate) fn sync_background(&mut self, now_ms: i64, offset_ms: i64) {
+        if self.bg_test.is_some_and(|t| now_ms > t + 60_000) {
+            self.bg_test = None;
+        }
+        let mut plan = background::plan(&self.data, &self.seen, self.today, now_ms, offset_ms);
+        if let Some(at) = self.bg_test.filter(|&t| t > now_ms) {
+            plan.push(background::Planned {
+                at,
+                key: "bgtest".into(),
+                stamp: at.to_string(),
+                kind: Kind::Test.as_str().into(),
+                id: "bg".into(),
+                title: reminders::TITLE.into(),
+                body: "Background test: this arrived while the app was closed.".into(),
+            });
+            plan.sort_by_key(|p| p.at);
+        }
+        self.zone_offset = offset_ms;
+        if self.planned.as_ref() == Some(&plan) {
+            return;
+        }
+        if let (Some(path), Ok(json)) = (self.path.as_ref().map(|p| p.with_file_name("alarms.json")), serde_json::to_string(&plan)) {
+            write_atomic(&path, &json);
+        }
+        self.planned = Some(plan);
+    }
+
+    /// Reads what the Android side left: reminders it showed (so they aren't shown again), what it
+    /// armed, and a tapped notification to open.
+    pub(crate) fn merge_background_files(&mut self) {
+        let Some(path) = self.path.clone() else { return };
+        let dir = path.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
+        if let Ok(entries) = std::fs::read_dir(&dir) {
+            let mut merged = false;
+            for entry in entries.flatten() {
+                let name = entry.file_name();
+                let name = name.to_string_lossy();
+                if !(name.starts_with("fired-") && name.ends_with(".txt")) {
+                    continue;
+                }
+                if let Ok(text) = std::fs::read_to_string(entry.path()) {
+                    for (key, stamp) in background::parse_fired(&text) {
+                        self.seen.insert(key, stamp);
+                        merged = true;
+                    }
+                    let _ = std::fs::remove_file(entry.path());
+                }
+            }
+            if merged {
+                self.persist_seen();
+                self.recheck = true;
+            }
+        }
+        if let Ok(text) = std::fs::read_to_string(dir.join("alarm-status.txt")) {
+            self.bg_status = text.trim().to_string();
+        }
+        self.check_open_request();
+    }
+
+    /// A tap on a notification that Android showed while the app was closed.
+    pub(crate) fn check_open_request(&mut self) {
+        let Some(file) = self.path.as_ref().map(|p| p.with_file_name("open-request.txt")) else { return };
+        let Ok(text) = std::fs::read_to_string(&file) else { return };
+        let _ = std::fs::remove_file(&file);
+        if let Some((kind, id)) = background::parse_open_request(&text) {
+            self.open_from_notification(&kind, &id);
+        }
+    }
+
+    pub(crate) fn start_background_test(&mut self) {
+        let now = crate::wall_ms();
+        self.bg_test = Some(now + 60_000);
+        self.toast = Some("Now leave the app (Home, or swipe it away): a notification arrives in about a minute".into());
     }
 
     pub(crate) fn set_reminders_master(&mut self, on: bool) {
@@ -66,6 +143,13 @@ impl State {
     pub(crate) fn bump_homework_days(&mut self, delta: i32) {
         let s = &mut self.data.settings;
         s.homework_reminder_days = step(s.homework_reminder_days, delta, HW_MAX, 1);
+        self.recheck = true;
+        self.persist();
+    }
+
+    pub(crate) fn bump_exam_days(&mut self, delta: i32) {
+        let s = &mut self.data.settings;
+        s.exam_reminder_days = step(s.exam_reminder_days, delta, HW_MAX, 1);
         self.recheck = true;
         self.persist();
     }
@@ -138,6 +222,17 @@ impl State {
     }
 }
 
+/// Writes via a temp file and a rename, so Kotlin never reads half a file.
+pub(crate) fn write_atomic(path: &std::path::Path, text: &str) {
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let tmp = path.with_extension("tmp");
+    if std::fs::write(&tmp, text).is_ok() {
+        let _ = std::fs::rename(&tmp, path);
+    }
+}
+
 fn value_text(v: Option<u32>, unit: &str) -> String {
     v.map_or("Off".to_string(), |v| format!("{v} {unit}"))
 }
@@ -153,7 +248,7 @@ pub(crate) fn screen(s: &State, p: &Pal) -> El {
         .child(
             col().grow(1.0).shrink().min_w(0.0).gap(2.0)
                 .child(text("Reminders").font(medium(16.0)).color(p.fg))
-                .child(text("Classes and homework").font(small()).color(p.muted)),
+                .child(text("Classes, homework and exams").font(small()).color(p.muted)),
         )
         .child(switch("rem-master", "Enable reminders", on, p).on_press(move |s: &mut State| s.set_reminders_master(!on)));
 
@@ -164,7 +259,11 @@ pub(crate) fn screen(s: &State, p: &Pal) -> El {
             .center_y()
             .child(col().grow(1.0).shrink().min_w(0.0).child(text(label).font(body()).color(p.fg)))
             .child(step_button(format!("{key}-m"), "−", &format!("{label}: less"), p).on_press(move |s: &mut State| {
-                if key == "rem-class" { s.bump_class_minutes(dec) } else { s.bump_homework_days(dec) }
+                match key {
+                    "rem-class" => s.bump_class_minutes(dec),
+                    "rem-ex" => s.bump_exam_days(dec),
+                    _ => s.bump_homework_days(dec),
+                }
             }))
             .child(
                 el().key(format!("{key}-value"))
@@ -176,7 +275,11 @@ pub(crate) fn screen(s: &State, p: &Pal) -> El {
                     .child(text(value_text(value, unit)).font(medium(15.0)).color(if value.is_some() { p.fg } else { p.muted })),
             )
             .child(step_button(format!("{key}-p"), "+", &format!("{label}: more"), p).on_press(move |s: &mut State| {
-                if key == "rem-class" { s.bump_class_minutes(inc) } else { s.bump_homework_days(inc) }
+                match key {
+                    "rem-class" => s.bump_class_minutes(inc),
+                    "rem-ex" => s.bump_exam_days(inc),
+                    _ => s.bump_homework_days(inc),
+                }
             }))
     };
 
@@ -185,6 +288,7 @@ pub(crate) fn screen(s: &State, p: &Pal) -> El {
         card = card
             .child(stepper("Classes, minutes before", "rem-class", st.class_reminder_minutes, "min", -CLASS_STEP, CLASS_STEP))
             .child(stepper("Homework, days before", "rem-hw", st.homework_reminder_days, "d", -1, 1))
+            .child(stepper("Exams, days before", "rem-ex", st.exam_reminder_days, "d", -1, 1))
             .child(
                 text(reminders::next_class_line(&s.data, &s.seen, s.today, s.now_min))
                     .key("rem-next-class")
@@ -194,7 +298,7 @@ pub(crate) fn screen(s: &State, p: &Pal) -> El {
             );
     }
     card = card.child(
-        text("Reminders appear while the app is open. A blank category is off; each homework item has its own bell.")
+        text("A blank category is off; each homework and exam has its own bell. Homework and exam reminders come at 07:30 when the app is closed.")
             .font(small())
             .color(p.muted)
             .wrap(),
@@ -233,6 +337,35 @@ pub(crate) fn screen(s: &State, p: &Pal) -> El {
                 .child(button("rem-test".into(), "Send a test", false, p).on_press(|s: &mut State| s.send_test_notification())),
         );
 
+    let background = col()
+        .w_full()
+        .gap(12.0)
+        .px(16.0)
+        .py(16.0)
+        .radius(16.0)
+        .fill(p.elevated)
+        .border(1.0, p.border)
+        .child(text("When the app is closed").font(medium(16.0)).color(p.fg))
+        .child(
+            text(background::summary(s.planned.as_deref().unwrap_or(&[]), st.reminders_enabled, s.zone_offset))
+                .key("bg-summary")
+                .font(small())
+                .color(p.muted)
+                .wrap(),
+        )
+        .child(
+            text(if s.bg_status.is_empty() {
+                "Android sets the alarms when you leave the app.".to_string()
+            } else {
+                format!("Last armed by Android: {}", s.bg_status)
+            })
+            .key("bg-status")
+            .font(small())
+            .color(p.muted)
+            .wrap(),
+        )
+        .child(button("bg-test".into(), "Background test: notify in 1 min", false, p).on_press(|s: &mut State| s.start_background_test()));
+
     col()
         .key("settings-screen")
         .w_full()
@@ -247,4 +380,5 @@ pub(crate) fn screen(s: &State, p: &Pal) -> El {
         .child(text("Settings").font(heading(32.0)).color(p.fg))
         .child(card)
         .child(system)
+        .child(background)
 }

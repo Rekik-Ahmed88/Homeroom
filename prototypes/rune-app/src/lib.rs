@@ -12,6 +12,7 @@
 
 pub mod date;
 mod attendance;
+pub mod background;
 mod exams;
 mod homework;
 pub mod model;
@@ -104,6 +105,16 @@ pub(crate) struct State {
     period_sheet: bool,
     pform: Option<PeriodForm>,
 
+    // Closed-app reminders (see background.rs)
+    /// The plan last written to `alarms.json` (`None` = not written yet).
+    planned: Option<Vec<background::Planned>>,
+    /// The "notify in a minute" test, as an epoch time.
+    bg_test: Option<i64>,
+    /// What the Android side said it armed (`alarm-status.txt`).
+    bg_status: String,
+    /// The time zone's offset from UTC (ms) as of the last plan.
+    zone_offset: i64,
+
     // Exams tab
     exam_subject: Option<String>,
     exam_sheet: bool,
@@ -113,6 +124,18 @@ pub(crate) struct State {
     att_subject: Option<String>,
     att_month: Date,
     att_picked: Date,
+}
+
+/// Milliseconds since the epoch.
+fn wall_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+}
+
+/// How far the OS time zone is east of UTC right now, in milliseconds.
+fn zone_offset_ms(now_ms: i64) -> i64 {
+    let t = LocalTime::at(now_ms);
+    let Some(day) = Date::from_ymd(t.year, t.month, t.day) else { return 0 };
+    background::local_ms(day, i64::from(t.hour * 60 + t.minute), 0) - (now_ms - now_ms.rem_euclid(60_000))
 }
 
 /// Today and the minute of day in the OS time zone (`localtime_r`, bionic on Android).
@@ -179,6 +202,10 @@ impl State {
             selected_day: (today.weekday() as u8).min(4),
             period_sheet: false,
             pform: None,
+            planned: None,
+            bg_test: None,
+            bg_status: String::new(),
+            zone_offset: 0,
             exam_subject: None,
             exam_sheet: false,
             eform: None,
@@ -217,6 +244,8 @@ impl State {
             (self.today, self.now_min) = now;
             changed = true;
         }
+        // Things the Android side left for us: reminders it already showed, a tapped notification.
+        self.merge_background_files();
         if self.recheck || self.checked != Some((self.today, self.now_min)) {
             self.recheck = false;
             self.checked = Some((self.today, self.now_min));
@@ -250,6 +279,8 @@ impl State {
 fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let changed = s.tick(clock, local_now());
     s.flush_outbox();
+    let now = wall_ms();
+    s.sync_background(now, zone_offset_ms(now));
     tx.wake_after_key(CLOCK_WAKE, Duration::from_secs(30));
     if s.perm == Perm::Unknown {
         os::refresh_permission();

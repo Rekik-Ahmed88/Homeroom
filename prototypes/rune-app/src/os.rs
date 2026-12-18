@@ -91,7 +91,7 @@ mod real {
 #[cfg(not(test))]
 pub(crate) use real::*;
 
-/// The two calls `HomeroomActivity` (android/…/HomeroomActivity.kt) makes into this library.
+/// The three calls `HomeroomActivity` (android/…/HomeroomActivity.kt) makes into this library.
 /// Rune's own Android host never tells `rune-notify` which Activity is live or what the permission
 /// dialog answered, and without the Activity `rune-notify` won't show the dialog at all.
 #[cfg(all(target_os = "android", not(test)))]
@@ -108,6 +108,18 @@ mod android_glue {
     ) {
         // SAFETY: `this` is the calling Activity's local reference on this (the main) thread, or we pass null.
         unsafe { rune_notify::android::set_activity(if live != 0 { this } else { std::ptr::null_mut() }) };
+    }
+
+    /// `HomeroomActivity.nativeOpenRequested()`: a notification shown while the app was closed was
+    /// tapped; Kotlin left `open-request.txt`, so read it now (a cold start reads it on the first tick).
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_com_homeroom_proto_rune_HomeroomActivity_nativeOpenRequested(
+        _env: *mut c_void,
+        _this: *mut c_void,
+    ) {
+        if let Some(h) = crate::HANDLE.get() {
+            h.update(|s: &mut crate::State, _| s.check_open_request());
+        }
     }
 
     /// `HomeroomActivity.nativePermissionResult(code, result)`: 0 granted, -1 denied, -2 interrupted.

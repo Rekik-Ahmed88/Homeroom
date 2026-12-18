@@ -11,6 +11,11 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Android 13+: runtime permission for notifications (requested from Settings). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Closed-app reminders: exact alarms (USE_EXACT_ALARM is granted at install on Android 13+; on 12
+         the app falls back to inexact alarms unless "Alarms & reminders" is allowed), re-armed after boot. -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:label="Homeroom Proto (Rune)"
@@ -32,6 +37,17 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <receiver
+            android:name="com.homeroom.proto.rune.ReminderReceiver"
+            android:exported="false" />
+        <receiver
+            android:name="com.homeroom.proto.rune.BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <provider
             android:name="dev.rune.RuneClipboardProvider"
             android:authorities="com.homeroom.proto.rune.rune.clipboard"

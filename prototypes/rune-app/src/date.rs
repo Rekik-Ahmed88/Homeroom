@@ -119,6 +119,11 @@ impl Date {
         format!("{} {y}", FULL[(m - 1) as usize])
     }
 
+    /// Days since 1970-01-01.
+    pub fn unix_days(self) -> i64 {
+        self.days
+    }
+
     pub fn from_unix_secs(secs: i64) -> Date {
         Date { days: secs.div_euclid(86_400) }
     }
