@@ -107,6 +107,7 @@ impl State {
 
     /// A tap on a notification that Android showed while the app was closed.
     pub(crate) fn check_open_request(&mut self) {
+        self.check_sync_link();
         let Some(file) = self.path.as_ref().map(|p| p.with_file_name("open-request.txt")) else { return };
         let Ok(text) = std::fs::read_to_string(&file) else { return };
         let _ = std::fs::remove_file(&file);
@@ -397,7 +398,7 @@ pub(crate) fn screen(s: &State, p: &Pal) -> El {
         .shrink()
         .min_h(0.0)
         .scroll(ScrollSpec { stick_bottom: false })
-        .px(20.0)
+        .px(p.gutter)
         .pt(4.0)
         .pb(p.clear + 16.0)
         .gap(16.0)
@@ -405,6 +406,7 @@ pub(crate) fn screen(s: &State, p: &Pal) -> El {
         .child(appearance)
         .child(crate::semesters::card(s, p))
         .child(backup)
+        .child(crate::sync_ui::card(s, p))
         .child(card)
         .child(system)
         .child(background)

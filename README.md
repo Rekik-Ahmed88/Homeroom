@@ -26,7 +26,14 @@ A local-first student planner: timetable, homework, exams and attendance. Writte
 - **Backup**: export and import the whole database as JSON (the format of the earlier Tauri versions works too). Light, dark or system theme.
 - Swipe the tab bar to change tabs; swipe a sheet down to close it.
 
-Not ported yet: LAN sync between devices (the old implementation is in the git history at `09448bc`).
+- **Sync** (Settings → Sync): two devices on the same Wi-Fi keep each other up to date, end-to-end encrypted, no cloud. One device taps **Show a code** and shows a QR code; the other phone taps **Scan QR code** (or its camera app, or you type the address and code) and taps **Pair & sync**. After that, every change appears on the other device within moments, and the app syncs when it opens. See [LAN sync](#lan-sync) below.
+
+## LAN sync
+
+- **Pairing**: one device is the *host* (Show a code: it listens on port 8787 and shows a QR code, its address, e.g. `192.168.1.24:8787`, and a code like `K7QM-3WTE`). The other device is the *guest*: on Android, tap **Scan QR code** (Homeroom asks for the camera the first time and fills in the details; you still tap **Pair & sync**), or point the stock camera app at the QR code and tap the link it offers, or type the address and code (the only way on desktop, which has no scanner). Pair once; the pairing is remembered. The first time, if both devices already hold data, the guest is asked whether to keep both (merge, nothing deleted), only this device, or only the other device (a copy of what is replaced stays as `homework.before-sync.json`).
+- **How it merges**: every change is sent to the other device half a second after it is made; the receiver merges it by id (deletions travel as tombstones and win over edits; a record edited on both devices takes the copy changed last). Both devices end up identical. Settings sync too.
+- **Security**: key agreement is X25519; the pairing code is mixed into the key (HKDF-SHA256) and never sent, so a wrong code fails the handshake. Everything after that is ChaCha20-Poly1305. A pairing lives in `sync.json` beside the data file (never in a backup or in the data that syncs); Unpair forgets it on that device. The host accepts connections from anyone on the network who has the code or a paired key, so use it on a network you trust.
+- **Limits**: both devices must be on the same network (no relay), and the host must be running (Android may stop an app that is in the background for a long time; open it and sync again). The old app's pairings are gone: pair again.
 
 ## Install
 
@@ -35,6 +42,8 @@ Download from the [Releases](../../releases) page:
 - **Android**: `homeroom-arm64-v8a.apk` (Android 8+, 64-bit ARM). It is signed with the same key as the earlier releases (certificate SHA-256 `0716375b8c180f382c6cfdd96bdb8d94685068b0bfb788ee38c117f080a033db`; compare with `apksigner verify --print-certs`), so it installs over them; the old app's data is *not* carried over (see below). If Android says the package conflicts, the APK was signed with a different key: do not uninstall the old app before exporting its data.
 - **Linux**: the AppImage, or the tarball.
 - **Windows**: the setup `.exe`, or the zip.
+
+On the desktop app the window opens at 1080×760 with a **sidebar** (the five tabs and Settings) instead of the phone's floating bar, content in a centred column (the timetable gets a wider one), and sheets as centred dialogs (click outside or press Esc to close). Shortcuts: `Ctrl 1`–`5` open the tabs, `Ctrl ,` Settings, `Ctrl N` a new homework item, exam or class (`⌘` on a Mac). Narrow the window below 820 points and it turns into the phone layout (the Android app always uses the phone layout, sideways too).
 
 ### Coming from the Tauri versions (0.1.x)
 

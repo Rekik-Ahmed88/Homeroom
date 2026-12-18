@@ -307,8 +307,8 @@ pub(crate) fn sheet(s: &State, f: &SubjectForm, cx: &mut Cx<State>, p: &Pal) -> 
         .on_escape(|s: &mut State, _tx| s.close_subject_sheet());
 
     sheet_shell(
-        "subject-backdrop",
-        "subject-slot",
+        p,
+        ("subject-backdrop", "subject-slot"),
         panel,
         s.subject_dy,
         win_h,

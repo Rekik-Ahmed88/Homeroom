@@ -2059,3 +2059,179 @@ fn a_class_with_an_impossible_weekday_from_a_backup_cannot_crash_the_sheet() {
     frames(&mut rt, 40);
     assert!(has(&rt, "psheet"), "the sheet opens instead of panicking");
 }
+
+/// A fresh State on the Settings tab whose sync endpoint listens on a free port (not 8787).
+fn sync_settings() -> State {
+    let mut state = State::new(model::sample(today()), today(), None);
+    state.sync = crate::sync::Link::new(None, 0);
+    state.tab = Tab::Settings;
+    state
+}
+
+fn wait_for(rt: &mut Runtime<State>, what: &str, done: impl Fn(&Runtime<State>) -> bool) {
+    wait_for_with(rt, None, what, done);
+}
+
+/// Like `wait_for`, and also runs the inbox of a second device (the other end of the pairing).
+fn wait_for_with(rt: &mut Runtime<State>, mut peer: Option<&mut State>, what: &str, done: impl Fn(&Runtime<State>) -> bool) {
+    for _ in 0..400 {
+        if let Some(p) = peer.as_deref_mut() {
+            p.sync_drain();
+        }
+        // The app's `AppHandle::update_if` marks the view stale after a worker thread changed the
+        // state; the headless runtime only re-runs the view after a handler, so press a switch
+        // twice (it ends where it started) to get the same effect.
+        if rt.state.sync_drain() {
+            tap(rt, "sync-auto");
+            tap(rt, "sync-auto");
+        }
+        rt.frame(1.0 / 60.0);
+        if done(rt) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("timed out waiting for {what}: host {:?}, error {:?}, starting {}", rt.state.sync.host, rt.state.sync.error, rt.state.sync.host_starting);
+}
+
+#[test]
+fn the_sync_card_starts_hosting_and_shows_the_code_to_type() {
+    let mut rt = rt_with(sync_settings());
+    assert!(has(&rt, "sync-card") && has(&rt, "sync-join"), "an unpaired device offers both ways");
+    assert!(!has(&rt, "sync-host-stop") && !has(&rt, "sync-now") && !has(&rt, "sync-unpair"));
+    tap(&mut rt, "sync-host");
+    wait_for(&mut rt, "the code", |rt| rt.state.sync.host.is_some());
+    assert!(has(&rt, "sync-code-text") && has(&rt, "sync-host-info"));
+    if !rt.state.sync.host.as_ref().unwrap().addrs.is_empty() {
+        scroll_into_view(&mut rt, "sync-qr");
+        assert!(has(&rt, "sync-qr"), "a host with an address shows its QR code");
+    }
+    let code = rt.state.sync.host.as_ref().unwrap().code.clone();
+    assert_eq!(code.len(), 9);
+    assert!(has(&rt, "sync-host-stop") && !has(&rt, "sync-host"));
+    assert!(rt.state.sync.cfg.hosting);
+    tap(&mut rt, "sync-host-stop");
+    assert!(!has(&rt, "sync-host-info") && has(&rt, "sync-host"));
+    assert!(!rt.state.sync.cfg.hosting);
+}
+
+#[test]
+fn typing_nothing_into_the_join_form_explains_what_is_missing() {
+    let mut rt = rt_with(sync_settings());
+    tap(&mut rt, "sync-pair");
+    assert!(has(&rt, "sync-error"));
+    assert_eq!(rt.state.sync.error.as_deref(), Some("Enter the address and the code shown on the other device"));
+}
+
+#[test]
+fn the_settings_card_follows_a_pairing_through_the_first_sync_question() {
+    let mut host = sync_settings();
+    host.sync_host_start();
+    let mut rt = rt_with(sync_settings());
+    // Pump the host by hand: it is a second State here.
+    while host.sync.host.is_none() {
+        host.sync_drain();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    rt.state.sync.addr_in = TextEdit::new(format!("127.0.0.1:{}", host.sync.host_port()));
+    rt.state.sync.code_in = TextEdit::new(host.sync.host.as_ref().unwrap().code.clone());
+    tap(&mut rt, "sync-pair");
+    wait_for_with(&mut rt, Some(&mut host), "the first-sync question", |rt| rt.state.sync.prompt.is_some());
+    scroll_into_view(&mut rt, "sync-keep-both");
+    assert!(has(&rt, "sync-keep-both") && has(&rt, "sync-keep-this") && has(&rt, "sync-keep-other"));
+    assert!(!has(&rt, "sync-join"), "paired: the join form is gone");
+    wait_for_with(&mut rt, Some(&mut host), "the other device's counts", |rt| rt.state.sync.prompt.as_ref().is_some_and(|p| p.remote.is_some()));
+    tap(&mut rt, "sync-keep-both");
+    assert!(!has(&rt, "sync-choice"));
+    assert!(has(&rt, "sync-now") && has(&rt, "sync-unpair"));
+    assert_eq!(rt.state.toast.as_deref(), Some("Paired — kept both"));
+    tap(&mut rt, "sync-unpair");
+    assert!(has(&rt, "sync-join") && !has(&rt, "sync-now"));
+    host.sync_host_stop();
+}
+
+// ---------------------------------------------------------------- desktop layout
+
+fn wide_app() -> Runtime<State> {
+    let mut rt = Runtime::new(State::new(model::sample(today()), today(), None), view, (1080.0, 760.0), Env::new(false, 1.0));
+    rt.frame(0.0);
+    rt
+}
+
+fn press(rt: &mut Runtime<State>, c: char) {
+    rt.key(KeyEvent { key: Key::Command(c), mods: Mods { cmd: true, ctrl: true, ..Mods::default() } });
+    for _ in 0..30 {
+        rt.frame(1.0 / 60.0);
+    }
+}
+
+#[test]
+fn a_wide_window_has_a_sidebar_and_a_centred_column() {
+    let mut rt = wide_app();
+    assert!(has(&rt, "sidebar") && !has(&rt, "nav"), "sidebar instead of the floating bar");
+    let ([x, _, w, _], _) = rt.presented("nav-homework").expect("sidebar entry");
+    assert!(x + w < SIDEBAR_W, "inside the sidebar");
+    assert!(!has(&rt, "nav-settings") || rt.presented("nav-settings").unwrap().0[0] < SIDEBAR_W, "settings lives in the sidebar too");
+    tap(&mut rt, "nav-homework");
+    assert_eq!(rt.state.tab, Tab::Homework);
+    let ([cx, _, cw, _], _) = rt.presented("card-h1").expect("a card");
+    assert!((cw - COLUMN_W).abs() < 2.0, "the column stops at its maximum: {cw}");
+    let middle = SIDEBAR_W + 1.0 + (1080.0 - SIDEBAR_W - 1.0) / 2.0;
+    assert!((cx + cw / 2.0 - middle).abs() < 2.0, "and is centred beside the sidebar: {}", cx + cw / 2.0);
+    // The timetable gets the wider column.
+    tap(&mut rt, "nav-timetable");
+    let ([_, _, gw, _], _) = rt.presented("timetable-screen").expect("timetable");
+    assert!(gw > COLUMN_W + 100.0, "the grid uses more room: {gw}");
+}
+
+#[test]
+fn narrowing_the_window_brings_the_phone_layout_back() {
+    let mut rt = wide_app();
+    rt.set_viewport((WIDE_AT - 20.0, 760.0), 1.0);
+    rt.frame(1.0 / 60.0);
+    assert!(has(&rt, "nav") && !has(&rt, "sidebar"));
+    rt.set_viewport((1080.0, 760.0), 1.0);
+    rt.frame(1.0 / 30.0);
+    assert!(has(&rt, "sidebar") && !has(&rt, "nav"));
+}
+
+#[test]
+fn on_a_wide_window_a_sheet_is_a_centred_dialog() {
+    let mut rt = wide_app();
+    tap(&mut rt, "nav-homework");
+    tap(&mut rt, "add");
+    assert!(rt.state.sheet_open);
+    let ([x, y, w, h], _) = rt.presented("sheet").expect("dialog");
+    assert!((w - 560.0).abs() < 1.0 && (x + w / 2.0 - 540.0).abs() < 2.0, "560 wide, centred: {x} {w}");
+    assert!(y > 10.0 && y + h < 750.0, "floating, not docked to the bottom: {y} {h}");
+    // A click inside keeps it open; one outside closes it.
+    rt.pointer_down(x + w / 2.0, y + 20.0);
+    rt.pointer_up(x + w / 2.0, y + 20.0);
+    rt.frame(1.0 / 60.0);
+    assert!(rt.state.sheet_open);
+    rt.pointer_down(5.0, 5.0);
+    rt.pointer_up(5.0, 5.0);
+    rt.frame(1.0 / 60.0);
+    assert!(!rt.state.sheet_open);
+}
+
+#[test]
+fn keyboard_shortcuts_switch_tabs_and_add_things() {
+    let mut rt = wide_app();
+    rt.on_key = Some(on_key);
+    press(&mut rt, '3');
+    assert_eq!(rt.state.tab, Tab::Homework);
+    press(&mut rt, '2');
+    assert_eq!(rt.state.tab, Tab::Timetable);
+    press(&mut rt, ',');
+    assert_eq!(rt.state.tab, Tab::Settings);
+    press(&mut rt, ',');
+    assert_eq!(rt.state.tab, Tab::Timetable, "again goes back");
+    press(&mut rt, '3');
+    press(&mut rt, 'n');
+    assert!(rt.state.sheet_open, "Ctrl+N on Homework adds homework");
+    press(&mut rt, '4');
+    assert_eq!(rt.state.tab, Tab::Homework, "tabs don't change under an open sheet");
+    press(&mut rt, 'n');
+    assert!(rt.state.sheet_open);
+}

@@ -172,7 +172,7 @@ pub(crate) fn screen(s: &State, p: &Pal) -> El {
         .grow(1.0)
         .shrink()
         .min_h(0.0)
-        .px(12.0)
+        .px(if p.wide { p.gutter } else { 12.0 })
         .pt(4.0)
         .pb(p.clear)
         .gap(12.0)
@@ -511,8 +511,8 @@ pub(crate) fn sheet(s: &State, f: &PeriodForm, cx: &mut Cx<State>, p: &Pal) -> E
         .on_escape(|s: &mut State, _tx| s.close_period_sheet());
 
     sheet_shell(
-        "pbackdrop",
-        "psheet-slot",
+        p,
+        ("pbackdrop", "psheet-slot"),
         panel,
         s.sheet_dy,
         win_h,

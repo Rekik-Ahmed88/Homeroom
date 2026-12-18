@@ -4,7 +4,7 @@ How each screen of the old Tauri/React app (`com.homeroom.app` up to 0.1.1; its 
 
 Why Rune: it was the only candidate of Slint, NSH, Dioxus and Rune that gave one Rust code base with a GPU-drawn UI on Android and desktop, with working text input, rotation, a document picker and notifications on a real phone (Samsung SM-S938B, Android 17). Slint crashed at launch with the NDK available at the time, and Dioxus had no usable text input on Android. The code is pinned to one Rune revision (see `Cargo.toml`); Rune is pre-release, so bumping it is a deliberate step.
 
-Not ported: **LAN sync** (X25519 + ChaCha20; `src-tauri/src/sync.rs`, `src/lib/sync.ts`, `src/lib/merge.ts` at `09448bc`). The data model still carries the `rev` counters and tombstones the merge needs, and backups keep them.
+LAN sync is ported too (last section). The Android app scans the pairing QR code in-app (`QrScanner.kt` + `scan.rs`); the phone's camera app works too.
 
 ## Homework
 
@@ -212,7 +212,7 @@ Until now subjects only came from imports or the sample. Ported from the web app
 - Timers: Rune's `poll` hook with keyed wakes drives the now-line (every 30 s, and across midnight) and the
   snackbar (auto-dismiss after 3 s), so nothing polls while idle.
 
-Not in it: sync, the app tour, TalkBack testing, a configurable time for the closed-app homework/exam reminders.
+Not in it: the app tour, TalkBack testing, a configurable time for the closed-app homework/exam reminders.
 
 ## Layout of the code
 
@@ -225,6 +225,7 @@ Not in it: sync, the app tour, TalkBack testing, a configurable time for the clo
 - `src/homework.rs`, `src/timetable.rs`, `src/exams.rs`, `src/attendance.rs`, `src/settings.rs`: one screen each (view + its state methods); `settings.rs` also holds the reminder runner.
 - `src/os.rs`: the OS notification API behind a small interface (`rune-notify` in real builds, an in-memory fake in tests), plus the Android JNI glue.
 - `android/com/homeroom/app/`: `HomeroomActivity.kt` (registers with `rune-notify`, arms alarms when left, passes taps on) and `Background.kt` (the alarm scheduler, `ReminderReceiver`, `BootReceiver`); included by `rune.toml` `sources`.
+- `src/merge.rs`: the sync merge (pure, tested). `src/sync_net.rs`: the encrypted TCP transport (std threads, tested over loopback). `src/sync.rs`: pairing config, push / receive, the first-sync question (tested with two `State`s). `src/sync_ui.rs`: the Settings card.
 - `src/lib.rs`: app state, shell (bottom bar, snackbar, FAB), timers, scenes.
 - `src/tests.rs`: UI tests through Rune's headless `Runtime` (tap by key, run frames).
 
@@ -280,3 +281,28 @@ Not in it: sync, the app tour, TalkBack testing, a configurable time for the clo
 - Header: "Homeroom" (the month name on the Timetable) and a gear that opens Settings over the current tab; the gear again, or Back, returns. Five tabs in the web's order. The bar floats 12 pt above the bottom edge; screens pad their bottoms (`Pal::clear`) so the last item scrolls clear of it. Swiping along the bar changes tabs.
 - Icons are the web app's lucide icons (lucide-react 0.510.0, ISC licence), drawn from their SVG source (`src/icons_data.rs`) with Rune's `OwnedIcon`.
 - `animate-rise` is Rune's enter transition (fade + 10 pt up, spring 0.3 s, 30 ms stagger, 25 ms for list rows, six steps at most). Sheets slide up from the bottom and close the same way in reverse (0.32 s); a swipe down dismisses them (110 pt or a 700 pt/s flick, otherwise they spring back).
+
+## LAN sync
+
+Ported from `src-tauri/src/sync.rs`, `src/lib/sync.ts` and `src/lib/merge.ts` at `09448bc`. The wire format is the old one byte for byte (`HRM1` frames, HKDF salt/info, confirm strings, `push` / `seed` / `want` / `peek` envelopes), so the design that was proven on phones is unchanged; only the plumbing differs.
+
+- **Threads and state.** `Net` (`sync_net.rs`) knows nothing of the app: it reports `Event`s to a callback. `sync.rs` turns each into a closure queued in an inbox that the UI thread drains (`State::sync_drain`; the real app wakes it with `HANDLE.update_if`, tests call it themselves). All blocking calls (bind, dial, handshake, sending) run on worker threads; one sender thread keeps messages in order and quietly redials a dropped host (10 s cooldown).
+- **`rev` and echoes.** An edit goes through `persist()` (bumps `rev`, schedules a push 500 ms later). Data adopted from a peer goes through `write_data()` instead: it keeps the merged `rev` and is not pushed back. Otherwise the receiver would look newer than data it never wrote and win the next settings conflict. A push is answered only if the fingerprint of the merge differs from what the sender sent, which ends every exchange.
+- **Merge** (`merge.rs`): union by id, tombstones (kept 180 days) win, a record on both sides takes the side with the higher `rev` (a tie goes to the smaller canonical JSON, the same on both devices), records whose subject or semester is gone are dropped, the active semester falls back deterministically. `canon` relies on `serde_json`'s sorted map (a test pins it; `preserve_order` must stay off). Unknown fields (`extra`) are compared and travel.
+- **Views.** After a merge, a sheet is closed only if the record or subject it edits is gone; everything else the user has open stays.
+- **Android.** `INTERNET` is declared. With `targetSdk` 35 the system grants local-network access implicitly; targeting 37 would need `ACCESS_LOCAL_NETWORK` and a runtime request ([docs](https://developer.android.com/privacy-and-security/local-network-permission)). Hosting only works while the process lives (no foreground service).
+- **QR pairing.** The host draws a QR code of `homeroom-sync://pair?addr=<ip:port>&code=<code>` (`qrcode` crate without image support; `sync_ui.rs` draws one bar per run of dark modules, whole-point modules on a white box; a test decodes the modules with `rqrr`, and the same decoder read a rendered screenshot). The guest's camera app offers the link; an intent filter on `HomeroomActivity` (`launchMode="singleTask"`, so a running app gets `onNewIntent` instead of a second Activity) hands it to Rust through `sync-link.txt` + `nativeOpenRequested`, like a tapped notification. Rust only **fills in the join form** and switches to Settings: a scanned code must not pair by itself, or someone else's QR code would send this device's data to their host. The link's address must be an IP literal. That path needs no camera permission.
+- **In-app scanner (Android only).** The join panel's *Scan QR code* button raises a flag (`scan::request`); `HomeroomActivity` polls it (`nativeTakeScanRequest`, every 250 ms while resumed: Rune can't call into Java and `Tx::open_url` refuses any scheme but http/https/mailto) and asks for the CAMERA permission (request code 4242, answered before the notification-permission forward) before `QrScanner` adds a full-screen overlay with `addContentView`: a `TextureView` preview from the platform `android.hardware.Camera` (no AndroidX in this build), opened on its own `HandlerThread` so its preview callbacks and the decoding stay off the UI thread, orientation locked while it shows, Back (registered at `PRIORITY_OVERLAY` on API 33+, plus `onBackPressed`) and `onPause` close it and release the camera. Five frames a second the brightness plane (width ≤ 1280) is written to `scan-frame.raw` in the data folder and `nativeScanFrame(w, h)` decodes it with `rqrr` (a dependency on Android only: `scan::read_frame`, tested on the host with generated frames, turned and foreign codes). A valid pairing link goes through `open_sync_link` exactly like a camera-app link (fills the form, never pairs by itself) and the overlay closes; another QR code just changes the hint line. Raw JNI array calls were avoided on purpose (no way to test them here), hence the file. The desktop app doesn't show the button.
+- **Differences from the old app.** No in-app scanner. Handshake frames are capped at 4 KB (the old cap was 32 MB before authentication). The host listens with a blocking `accept` and is woken to stop by a throwaway connection, instead of polling every 150 ms. Unpairing on the host drops its guests directly instead of restarting the listener.
+- **Not done.** No TCP keep-alive or heartbeat. A link that dies silently (a Wi-Fi change) can look connected until a write fails, so an automatic push may go nowhere until the next one; **Sync now** therefore always dials afresh and only says "Synced" after a new handshake and write. Address candidates are ranked by interface name (Wi-Fi and Ethernet before mobile data, VPNs and container bridges).
+
+## Desktop layout
+
+One `view`, two shells, chosen by the window width (`cx.window_size()`, `WIDE_AT` = 820 points; the window can be resized across it). The desktop app only: Android never gets the wide shell, even sideways, because a phone's sheets have to sit above the keyboard):
+
+- **Pal carries the layout.** `Pal.wide` and `Pal.gutter` (left/right padding of a screen: 20 on a phone, whatever centres a `COLUMN_W` = 720 column beside the sidebar, `TIMETABLE_W` = 1080 for the grid, never under 28) are what the screens read, so no screen knows about the sidebar: the six screen-level scroll columns use `px(p.gutter)` instead of `px(20.0)`. The scroll view still spans the window, so the wheel works over the margins.
+- **Sidebar** (`wide_shell`, `side_item`): app name, the five tabs, Settings at the bottom, each with its shortcut. The same keys as the phone bar (`nav-today` …, `nav-settings`) so tests and `go()` are shared; the header gear, the floating bar, the swipe gesture and `NAV_H` clearances are phone-only (`p.clear` is 32 on a wide window).
+- **Dialogs, not sheets** (`ui::sheet_shell` with `p.wide`): a centred 560-wide panel (at most 720 tall) over a scrim that closes on click, a fade instead of the slide, no grabber, no pull-down. The import confirmation is capped at 480.
+- **Shortcuts** (`on_key`, an `AppSpec` hook that hears keys nothing focused took): `Command` is Ctrl off macOS, ⌘ on it. Ignored while a sheet or the import dialog is open.
+- **Pointer polish:** `hover_fill`/`hover_brightness` and a pointer cursor on buttons, chips and sidebar entries. The window opens at 1080×760 with a 400×560 minimum on desktop.
+- Not done: window size isn't remembered between runs; no drag-to-reorder or multi-column Today; the timetable keeps the phone's single-pane grid (it just gets wider).

@@ -30,13 +30,18 @@ mod homework;
 mod icons;
 mod icons_data;
 mod manage;
+mod merge;
 mod model;
 mod os;
 mod reminders;
+mod scan;
 mod semesters;
 mod settings;
 mod study;
 mod subjects;
+mod sync;
+mod sync_net;
+mod sync_ui;
 mod timetable;
 mod today;
 mod ui;
@@ -45,7 +50,7 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use rune::{Drag, Phase, App, AppHandle, AppSpec, Color, Cx, El, LocalTime, Tx, WakeKey, col, el, row, spacer, text};
+use rune::{Drag, KeyEvent, Phase, App, AppHandle, AppSpec, Color, Cx, El, LocalTime, Tx, WakeKey, col, el, row, spacer, text};
 
 use date::Date;
 use exams::ExamForm;
@@ -68,9 +73,18 @@ pub(crate) const NAV_H: f32 = 64.0;
 pub(crate) const NAV_GAP: f32 = 12.0;
 /// The slim header above every screen (title and settings gear).
 const HEADER_H: f32 = 52.0;
+/// A desktop window this wide (points) or wider gets the desktop layout: a sidebar instead of the
+/// floating bar, a centred column, dialogs instead of sheets. Narrower (a narrowed window) keeps the
+/// phone layout, and Android always does.
+pub(crate) const WIDE_AT: f32 = 820.0;
+const SIDEBAR_W: f32 = 232.0;
+/// Widest a screen's content gets on a wide window (the timetable grid can use more).
+const COLUMN_W: f32 = 720.0;
+const TIMETABLE_W: f32 = 1080.0;
 const CLOCK_WAKE: WakeKey = WakeKey::new(1);
 const TOAST_WAKE: WakeKey = WakeKey::new(2);
 const PERM_WAKE: WakeKey = WakeKey::new(3);
+const SYNC_WAKE: WakeKey = WakeKey::new(4);
 const PERM_POLL_SECS: f64 = 60.0;
 
 /// Lets code on other threads (notification callbacks) change the app state.
@@ -170,6 +184,9 @@ pub(crate) struct State {
     att_subject: Option<String>,
     att_month: Date,
     att_picked: Date,
+
+    // LAN sync (see sync.rs)
+    sync: sync::Link,
 }
 
 /// Milliseconds since the epoch.
@@ -236,6 +253,7 @@ fn load(path: &std::path::Path) -> Option<Data> {
 
 impl State {
     fn new(data: Data, today: Date, path: Option<PathBuf>) -> State {
+        let sync = sync::Link::new(path.as_deref(), sync_net::PORT);
         State {
             data,
             today,
@@ -273,6 +291,7 @@ impl State {
             att_subject: None,
             att_month: today.first_of_month(),
             att_picked: today,
+            sync,
             sem_rename: None,
             sink: rune::TextEdit::new(""),
             sem_confirm_remove: false,
@@ -290,11 +309,17 @@ impl State {
         Stamp::now(self.seq)
     }
 
-    /// Writes the data after a change. Synchronous on the UI thread: the file is a few KB.
+    /// Writes the data after a local change, and (if paired) schedules it for the other device.
     fn persist(&mut self) {
         // Every modification bumps `rev`, as the web app's store does, so an export says when the
         // data last changed and a sync can prefer the newer copy.
         self.data.rev = self.data.rev.max(wall_ms());
+        self.sync_changed();
+        self.write_data();
+    }
+
+    /// Writes the data file. Synchronous on the UI thread: the file is a few KB.
+    fn write_data(&mut self) {
         let Some(path) = self.path.clone() else { return };
         let write = || -> std::io::Result<()> {
             if let Some(dir) = path.parent() {
@@ -354,6 +379,11 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     s.flush_outbox();
     let now = wall_ms();
     s.sync_background(now, zone_offset_ms(now));
+    let changed = changed | s.sync_drain();
+    match s.sync_poll(now) {
+        Some(due) => tx.wake_after_key(SYNC_WAKE, Duration::from_millis((due - now).max(1) as u64)),
+        None => tx.cancel_wake(SYNC_WAKE),
+    }
     tx.wake_after_key(CLOCK_WAKE, Duration::from_secs(30));
     if s.perm == Perm::Unknown {
         os::refresh_permission();
@@ -396,6 +426,93 @@ fn nav_item(key: &'static str, label: &'static str, icon_name: &'static str, on:
         .child(text(label).font(label_style()).color(tone))
 }
 
+/// A sidebar entry: icon, name, and the shortcut that opens it.
+fn side_item(key: &'static str, label: &'static str, icon_name: &'static str, shortcut: &str, on: bool, p: &Pal) -> El {
+    let (stroke, tone) = if on { (2.2, p.fg) } else { (1.7, p.muted) };
+    let item = row()
+        .key(key)
+        .role("tab")
+        .label(label)
+        .checked(on)
+        .focusable(true)
+        .w_full()
+        .h(44.0)
+        .px(12.0)
+        .gap(12.0)
+        .center_y()
+        .radius(12.0)
+        .fill(if on { p.elevated } else { Color::TRANSPARENT })
+        .border(1.0, if on { p.border } else { Color::TRANSPARENT })
+        .child(icons::icon_weight(icon_name, 22.0, stroke).color(tone))
+        .child(text(label).font(if on { medium(15.0) } else { body() }).color(tone))
+        .child(spacer())
+        .child(text(format!("{MOD}{shortcut}")).font(small()).color(p.subtle));
+    hoverable(item, Some(p.elevated), 1.0)
+}
+
+/// What Rune's `Command` key is called on this system.
+const MOD: &str = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl " };
+
+/// Keyboard shortcuts (they work on any window size; they matter on a desktop): ⌘/Ctrl 1–5 open the
+/// tabs, ⌘/Ctrl , Settings, ⌘/Ctrl N a new item on the open tab. Not while a sheet or dialog is open.
+fn on_key(s: &mut State, k: &KeyEvent, _tx: &mut Tx) -> bool {
+    if s.any_sheet_open() || s.import_pending.is_some() {
+        return false;
+    }
+    let tab = [('1', Tab::Today), ('2', Tab::Timetable), ('3', Tab::Homework), ('4', Tab::Exams), ('5', Tab::Attendance)]
+        .into_iter()
+        .find(|(c, _)| k.is_command(*c))
+        .map(|(_, t)| t);
+    if let Some(tab) = tab {
+        s.go(tab);
+    } else if k.is_command(',') {
+        if s.tab == Tab::Settings { s.leave_settings() } else { s.go(Tab::Settings) }
+    } else if k.is_command('n') {
+        match s.tab {
+            Tab::Homework => s.open_sheet(None),
+            Tab::Exams => s.open_exam_sheet(None),
+            Tab::Timetable if !s.data.periods_in_scope().is_empty() => s.open_period_sheet(None, s.selected_day),
+            _ => return false,
+        }
+    } else {
+        return false;
+    }
+    true
+}
+
+/// The wide window's frame: a sidebar (app name, the five tabs, Settings) and the screen beside it,
+/// whose content `p.gutter` keeps in a centred column.
+fn wide_shell(s: &State, p: &Pal, content: El, [top, right, bottom, left]: [f32; 4]) -> El {
+    let sidebar = col()
+        .key("sidebar")
+        .w(SIDEBAR_W + left)
+        .h_full()
+        .pt(top + 20.0)
+        .pb(16.0 + bottom)
+        .pl(left + 12.0)
+        .pr(12.0)
+        .gap(4.0)
+        .fill(p.surface)
+        .child(el().w_full().px(12.0).pb(16.0).child(text("Homeroom").key("header-title").font(heading(22.0)).color(p.fg)))
+        .child(side_item("nav-today", "Today", "house", "1", s.tab == Tab::Today, p).on_press(|s: &mut State| s.go(Tab::Today)))
+        .child(side_item("nav-timetable", "Timetable", "calendar-days", "2", s.tab == Tab::Timetable, p).on_press(|s: &mut State| s.go(Tab::Timetable)))
+        .child(side_item("nav-homework", "Homework", "book-open", "3", s.tab == Tab::Homework, p).on_press(|s: &mut State| s.go(Tab::Homework)))
+        .child(side_item("nav-exams", "Exams", "graduation-cap", "4", s.tab == Tab::Exams, p).on_press(|s: &mut State| s.go(Tab::Exams)))
+        .child(side_item("nav-attendance", "Attendance", "clipboard-check", "5", s.tab == Tab::Attendance, p).on_press(|s: &mut State| s.go(Tab::Attendance)))
+        .child(spacer())
+        .child(side_item("nav-settings", "Settings", "settings", ",", s.tab == Tab::Settings, p).on_press(|s: &mut State| {
+            if s.tab == Tab::Settings { s.leave_settings() } else { s.go(Tab::Settings) }
+        }));
+    row()
+        .key("page")
+        .w_full()
+        .h_full()
+        .fill(p.bg)
+        .child(sidebar)
+        .child(el().w(1.0).h_full().fill(p.border))
+        .child(col().w(0.0).grow(1.0).h_full().pt(top + 16.0).pr(right).child(content))
+}
+
 /// The five bar tabs, left to right.
 const BAR_TABS: [Tab; 5] = [Tab::Today, Tab::Timetable, Tab::Homework, Tab::Exams, Tab::Attendance];
 /// A finger has to travel this far along the bar before it counts as a swipe rather than a tap.
@@ -422,7 +539,20 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     });
     let mut p = pal(dark);
     let [top, right, bottom, left] = cx.safe_area();
+    let (win_w, _) = cx.window_size();
+    // The desktop app only: a phone turned sideways keeps the phone layout (its sheets sit above the keyboard).
+    let wide = !cfg!(target_os = "android") && win_w >= WIDE_AT;
     p.clear = nav_clear(bottom);
+    if wide {
+        let max = if s.tab == Tab::Timetable { TIMETABLE_W } else { COLUMN_W };
+        p.wide = true;
+        p.gutter = ((win_w - SIDEBAR_W - left - right - max) / 2.0).max(28.0);
+        p.clear = 32.0;
+    }
+    if s.tab == Tab::Settings {
+        // The window doesn't resize for the keyboard: leave room under the last field to scroll it up.
+        p.clear += cx.keyboard_inset();
+    }
 
     let content = match s.tab {
         Tab::Today => today::screen(s, &p),
@@ -486,18 +616,13 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             }
         });
 
-    let page = col()
-        .key("page")
-        .w_full()
-        .h_full()
-        .pt(top)
-        .pr(right)
-        .pl(left)
-        .fill(p.bg)
-        .child(header)
-        .child(content);
-
-    let mut root = el().key("root").w_full().h_full().fill(p.bg).child(page).child(nav);
+    let mut root = el().key("root").w_full().h_full().fill(p.bg);
+    root = if wide {
+        root.child(wide_shell(s, &p, content, [top, right, bottom, left]))
+    } else {
+        let page = col().key("page").w_full().h_full().pt(top).pr(right).pl(left).fill(p.bg).child(header).child(content);
+        root.child(page).child(nav)
+    };
 
     // The class FAB floats over the grid, above the bar.
     if s.tab == Tab::Timetable && !s.data.periods_in_scope().is_empty() {
@@ -506,7 +631,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .role("button")
                 .label("Add class")
                 .focusable(true)
-                .pin(None, None, Some(16.0 + right), Some(NAV_H + NAV_GAP + bottom + 16.0))
+                .pin(None, None, Some(if wide { 32.0 } else { 16.0 } + right), Some(if wide { 32.0 + bottom } else { NAV_H + NAV_GAP + bottom + 16.0 }))
                 .size(56.0, 56.0)
                 .radius(16.0)
                 .center()
@@ -536,12 +661,20 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     if let Some(msg) = &s.toast {
         // Above the bar normally; above the keyboard/footer when a sheet is open.
-        let inset = if s.any_sheet_open() { bottom.max(cx.keyboard_inset()) + 88.0 } else { NAV_H + NAV_GAP + bottom };
+        let inset = if wide {
+            bottom
+        } else if s.any_sheet_open() {
+            bottom.max(cx.keyboard_inset()) + 88.0
+        } else {
+            NAV_H + NAV_GAP + bottom
+        };
+        // On a wide window the toast sits under the content column.
+        let (toast_l, toast_r) = if wide { (SIDEBAR_W + left + p.gutter, right + p.gutter) } else { (16.0 + left, 16.0 + right) };
         root = root.child(
             el().key("toast")
                 .role("status")
                 .label(msg.clone())
-                .pin(Some(16.0 + left), None, Some(16.0 + right), Some(12.0 + inset))
+                .pin(Some(toast_l), None, Some(toast_r), Some(12.0 + inset))
                 .h(48.0)
                 .px(16.0)
                 .radius(14.0)
@@ -683,6 +816,36 @@ pub fn start() {
                 s.data = demo::two_semesters(s.today);
                 s.backup_msg = Some((true, "That isn't a Homeroom backup".into()));
             }),
+            ("sync-host", |s| {
+                s.dark_override = Some(false);
+                s.tab = Tab::Settings;
+                s.perm = Perm::NotAsked;
+                s.sync.host = Some(sync_net::HostInfo { code: "K7QM-3WTE".into(), addrs: vec!["192.168.1.24:8787".into()] });
+                s.sync.host_conns = 1;
+                s.sync.opened = true; // a scene must not open sockets or write sync.json
+                s.sync.cfg.last_sync = Some(wall_ms());
+            }),
+            ("sync-choice-dark", |s| {
+                s.dark_override = Some(true);
+                s.tab = Tab::Settings;
+                s.perm = Perm::NotAsked;
+                let mut other = s.data.clone();
+                other.homework.truncate(2);
+                s.sync.cfg.guest = Some(sync::GuestLink { addr: "192.168.1.24:8787".into(), id: String::new(), key: String::new() });
+                s.sync.opened = true;
+                s.sync.guest_up = true;
+                s.sync.prompt = Some(sync::Prompt { remote: Some(other), until: i64::MAX });
+            }),
+            ("sync-paired", |s| {
+                s.dark_override = Some(false);
+                s.tab = Tab::Settings;
+                s.perm = Perm::NotAsked;
+                s.sync.cfg.guest = Some(sync::GuestLink { addr: "192.168.1.24:8787".into(), id: String::new(), key: String::new() });
+                s.sync.opened = true;
+                s.sync.guest_up = true;
+                s.sync.cfg.last_sync = Some(wall_ms());
+                s.sync.error = Some("Couldn't reach the other device".into());
+            }),
             ("subject-new", |s| {
                 s.dark_override = Some(false);
                 s.tab = Tab::Attendance;
@@ -775,7 +938,11 @@ pub fn start() {
         fonts: &[FIGTREE, FIGTREE_SEMI, FRAUNCES],
         families: ("Figtree", "Figtree"),
         poll: Some(poll),
-        ..AppSpec::new("Homeroom", (420.0, 820.0), State::default, view)
+        on_key: Some(on_key),
+        // A phone ignores both; on a desktop the window opens wide enough for the sidebar and can be
+        // narrowed to the phone layout.
+        min_size: Some((400.0, 560.0)),
+        ..AppSpec::new("Homeroom", if cfg!(target_os = "android") { (420.0, 820.0) } else { (1080.0, 760.0) }, State::default, view)
     });
     let _ = HANDLE.set(app.handle());
     os::install();

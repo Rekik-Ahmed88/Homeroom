@@ -91,7 +91,7 @@ mod real {
 #[cfg(not(test))]
 pub(crate) use real::*;
 
-/// The four calls `HomeroomActivity` (android/…/HomeroomActivity.kt) makes into this library.
+/// The calls `HomeroomActivity` (android/…/HomeroomActivity.kt) makes into this library.
 /// Rune's own Android host never tells `rune-notify` which Activity is live or what the permission
 /// dialog answered, and without the Activity `rune-notify` won't show the dialog at all.
 #[cfg(all(target_os = "android", not(test)))]
@@ -126,6 +126,28 @@ mod android_glue {
         if let Some(h) = crate::HANDLE.get() {
             h.update(|s: &mut crate::State, _| s.check_open_request());
         }
+    }
+
+    /// `HomeroomActivity.nativeTakeScanRequest()`: whether "Scan QR code" was pressed since the last
+    /// look (the activity polls this while it is on screen).
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_com_homeroom_app_HomeroomActivity_nativeTakeScanRequest(
+        _env: *mut c_void,
+        _this: *mut c_void,
+    ) -> u8 {
+        u8::from(crate::scan::take_request())
+    }
+
+    /// `HomeroomActivity.nativeScanFrame(w, h)`: a camera frame is in `scan-frame.raw`. 1: a pairing
+    /// code was found and handed to the app, 2: a QR code that isn't Homeroom's, 0: nothing.
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_com_homeroom_app_HomeroomActivity_nativeScanFrame(
+        _env: *mut c_void,
+        _this: *mut c_void,
+        w: i32,
+        h: i32,
+    ) -> i32 {
+        crate::scan::read_frame_file(w.max(0) as usize, h.max(0) as usize)
     }
 
     /// `HomeroomActivity.nativePermissionResult(code, result)`: 0 granted, -1 denied, -2 interrupted.
