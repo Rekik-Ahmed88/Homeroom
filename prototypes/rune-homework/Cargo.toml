@@ -1,0 +1,27 @@
+[package]
+name = "homeroom-proto-rune"
+version = "0.0.1"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+description = "Homeroom prototype: homework list + edit sheet in Rune (see README.md)"
+
+[lib]
+name = "homeroom_proto_rune"
+path = "src/lib.rs"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "homeroom-proto-rune"
+path = "src/main.rs"
+
+[dependencies]
+# Rune is pre-release: pin a rev of `dev` (same rev as ../../spikes/rune).
+rune = { git = "https://github.com/anomalyco/rune", rev = "c0afcc3f66b9b59cdaa91c6362d74f20266d15b7" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.dev]
+debug = "line-tables-only"
+[profile.dev.package."*"]
+debug = false
