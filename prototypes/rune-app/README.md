@@ -82,7 +82,7 @@ closed app see "Closed-app reminders" below.
 | Overall percentage in the header; "Late counts as present; excused is ignored" | ✅ `study::stats`, `study::remaining_skips` (the 400 cap included), tested against the web's formulas |
 | Subject view: month calendar (Monday first), class days from the timetable highlighted, a dot per mark (green/amber/red), prev/next month, picked day | ✅ |
 | Four marks Present / Late / Absent / Excused for the picked day, replacing an earlier mark; a day with no class on the timetable offers nothing unless it already has a mark; "Today" / "Future date" hints; "Jump to today" | ✅ |
-| Android Back inside a subject returns to the list (the web app went out of its way for this) | ✅ `on_escape` on the subject view; **phone check below** |
+| Android Back inside a subject returns to the list (the web app went out of its way for this) | ✅ `on_escape` on the subject view, tested with an Escape key; Rune's Android host turns an unhandled Back into Escape (its own `back_gesture_tests.rs`), the same route the sheets use. **Phone check below** |
 | Pencil button to edit the subject (name, colour, target) | ❌ left out; the per-subject target (default 75%) is read from a backup and used, not editable here |
 
 Sample data: four weeks of marks on the timetable's weekdays (the web sample's own pattern) and four exams.
@@ -247,9 +247,11 @@ Use Settings → "When the app is closed". Allow notifications first (Settings �
    N alarm(s), exact" appears (if it says "inexact (can be late)" the notification may arrive a few minutes late).
 3. Repeat, but this time swipe the app away from Recents before the minute is up. It should still arrive.
 4. With the app closed, tap that notification: the app opens (on Settings).
-5. Class: Settings → Classes, minutes before → 5. Timetable → add a class today that starts about 8 minutes from
-   now. Leave the app (Home). About 3 minutes later "Class in 5 min: …" should arrive. Open the app: no second
-   toast or notification for the same class.
+5. Class: Settings → Classes, minutes before → 5. Timetable → add a class today whose start (times step in
+   15 minutes) is the next quarter hour that is **at least 7 minutes away**, then press Home straight away (if
+   the start is already inside the 5-minute window while the app is open, the in-app check fires first and the
+   closed-app path isn't exercised). "Class in 5 min: …" should arrive 5 minutes before the start. Open the app:
+   no second toast or notification for the same class.
 6. Homework/exam 07:30: not worth waiting for, but check the queue line names the right day and text
    (e.g. "Next: Fri 07:30, Homework due today: …"), and tomorrow morning at 07:30 see whether it arrived if the
    app was closed.
