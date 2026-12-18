@@ -11,7 +11,7 @@ rev as `../../spikes/rune`. One crate for desktop and Android. Android package i
 - **Exams** (`src/exams.rs`, `src/study.rs`): `src/routes/exams.tsx`, `exam-card.tsx`, `exam-form.tsx`. Phone-tested by the owner: all checks pass.
 - **Attendance** (`src/attendance.rs`, `src/study.rs`): `src/routes/attendance.tsx`, `attendance-mark.tsx`. Phone-tested by the owner: all checks pass.
 - **Closed-app reminders** (`src/background.rs`, `android/…/Background.kt`): no web equivalent (the web app only reminds while open). Phone-tested by the owner: all checks pass.
-- **Backup import / export and semesters** (`src/backup.rs`, `src/backup_ui.rs`): `src/lib/backup.ts`, `semesters.ts`, `settings/backup-section.tsx`, `semester-section.tsx`. **Not phone-tested yet** (see "Try on the phone (Import / export)").
+- **Backup import / export and semesters** (`src/backup.rs`, `src/backup_ui.rs`): `src/lib/backup.ts`, `semesters.ts`, `settings/backup-section.tsx`, `semester-section.tsx`. Phone-tested by the owner: all checks pass, and the web export and the prototype's re-export carry identical data.
 
 ## Homework
 
@@ -212,7 +212,7 @@ TalkBack work, a configurable time for the closed-app homework/exam reminders.
 | Reminders on a phone, build 1 (owner, SM-S938B) | Passed: test notification, tap to open, homework reminders, bell, master switch off/on, closed-app (nothing, as expected). **Failed:** the Enable button never showed Android's permission dialog (turning it on in system settings worked); a class reminder never showed (no toast, no notification) |
 | Reminders, build 2 (owner, SM-S938B) | ✅ Permission dialog now appears; Allow → "On", Deny → "Blocked in system settings". Class reminder works (build 1's miss was the tester looking at Monday instead of the current day, not a bug). Closed-app delivery still not covered by design |
 | Exams, Attendance, closed-app reminders on a phone (owner, SM-S938B) | ✅ "all tests pass" on the new build: the Exams, Attendance (incl. Back inside a subject) and Closed-app reminders checklists, with the alarm → receiver → notification → tap path running on the device. Per-step details weren't reported |
-| Import / export on a phone | ❌ **not tested yet.** Everything above the file picker is tested; the Android document picker path (`ACTION_OPEN_DOCUMENT` → file descriptor read, `ACTION_CREATE_DOCUMENT` → write) is Rune's and has not run on a device by me. The APK was built and checked statically only |
+| Import / export on a phone (owner, SM-S938B) | ✅ all 13 checklist steps pass, including the Android document picker (open and save). I diffed the owner's two files (the web app's export, and the prototype's export after importing it): every collection and all settings are identical, including the web-only `installHintDismissed` setting that this build has no field for. Only `rev` and `tombstones` differ, as designed: `rev` moved forward, and 82 extra tombstones appeared for the prototype's own sample records that the Replace discarded (31 of the web's existing tombstones for ids the sample reuses, such as `sub-math` and `p1`, got the import time, which is what the web app's `applyBackup` does too) |
 | Real desktop window / desktop file dialogs | ❌ not run (no GPU/display or portal here) |
 
 ![timetable](shots/timetable.png) ![class](shots/class-edit.png) ![settings](shots/settings.png)
