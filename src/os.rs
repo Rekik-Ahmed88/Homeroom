@@ -101,7 +101,7 @@ mod android_glue {
 
     /// `HomeroomActivity.nativeActivity(live)`: registers (or clears) the live Activity.
     #[unsafe(no_mangle)]
-    pub extern "system" fn Java_com_homeroom_proto_rune_HomeroomActivity_nativeActivity(
+    pub extern "system" fn Java_com_homeroom_app_HomeroomActivity_nativeActivity(
         _env: *mut c_void,
         this: *mut c_void,
         live: u8,
@@ -113,7 +113,7 @@ mod android_glue {
     /// `HomeroomActivity.nativeOpenRequested()`: a notification shown while the app was closed was
     /// tapped; Kotlin left `open-request.txt`, so read it now (a cold start reads it on the first tick).
     #[unsafe(no_mangle)]
-    pub extern "system" fn Java_com_homeroom_proto_rune_HomeroomActivity_nativeOpenRequested(
+    pub extern "system" fn Java_com_homeroom_app_HomeroomActivity_nativeOpenRequested(
         _env: *mut c_void,
         _this: *mut c_void,
     ) {
@@ -124,7 +124,7 @@ mod android_glue {
 
     /// `HomeroomActivity.nativePermissionResult(code, result)`: 0 granted, -1 denied, -2 interrupted.
     #[unsafe(no_mangle)]
-    pub extern "system" fn Java_com_homeroom_proto_rune_HomeroomActivity_nativePermissionResult(
+    pub extern "system" fn Java_com_homeroom_app_HomeroomActivity_nativePermissionResult(
         _env: *mut c_void,
         _this: *mut c_void,
         request_code: i32,

@@ -1,18 +1,18 @@
 [package]
-name = "homeroom-proto-rune"
-version = "0.0.1"
+name = "homeroom"
+version = "0.2.0"
 edition = "2024"
 license = "GPL-3.0-only"
 publish = false
-description = "Homeroom prototype: homework list + edit sheet in Rune (see README.md)"
+description = "Homeroom: a local-first student planner (timetable, homework, exams, attendance), written in Rust with Rune"
 
 [lib]
-name = "homeroom_proto_rune"
+name = "homeroom"
 path = "src/lib.rs"
 crate-type = ["cdylib", "rlib"]
 
 [[bin]]
-name = "homeroom-proto-rune"
+name = "homeroom"
 path = "src/main.rs"
 
 [dependencies]

@@ -96,8 +96,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "homeroom-proto-rune"
-version = "0.0.1"
+name = "homeroom"
+version = "0.2.0"
 dependencies = [
  "rune",
  "rune-notify",

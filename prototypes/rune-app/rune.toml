@@ -1,3 +1,0 @@
-[android]
-# applicationId comes from AndroidManifest.xml (com.homeroom.proto.rune), never com.homeroom.app.
-sources = ["android"]

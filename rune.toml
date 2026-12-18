@@ -1,0 +1,3 @@
+[android]
+# applicationId, versionCode and versionName come from AndroidManifest.xml.
+sources = ["android"]

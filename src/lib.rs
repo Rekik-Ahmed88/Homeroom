@@ -1,10 +1,9 @@
-//! Homeroom prototype: Homework, Timetable, Exams, Attendance and Settings (reminders) in Rune, in one
-//! app with a bottom bar.
+//! Homeroom: a local-first student planner (Today, Timetable, Homework, Exams, Attendance and
+//! Settings) written in Rust with Rune.
 //!
-//! Mirrors `src/routes/homework.tsx` + `homework-form.tsx` and `src/routes/timetable.tsx` +
-//! `period-form.tsx` of the web app. Logic (dates, grouping, overlap checks, store operations,
-//! backup import) lives in [`model`] and [`date`] with no UI dependency; the screens are
-//! `homework.rs` and `timetable.rs`, shared palette and widgets are in `ui.rs`.
+//! Logic (dates, grouping, overlap checks, store operations, backup import, reminder rules) lives in
+//! modules with no UI dependency (`model`, `date`, `study`, `today`, `manage`, `backup`, `reminders`);
+//! each screen is its own module and the shared palette and widgets are in `ui.rs`.
 //!
 //! Desktop: `cargo run`. Android: see README.md (`rune android build`).
 
@@ -48,11 +47,11 @@ use timetable::PeriodForm;
 use ui::*;
 
 // Static TTF instances cut from the app's variable WOFF2 (see ../../spikes/assets).
-const FIGTREE: &[u8] = include_bytes!("../../../spikes/assets/Figtree-Regular.ttf");
-const FIGTREE_SEMI: &[u8] = include_bytes!("../../../spikes/assets/Figtree-SemiBold.ttf");
-const FRAUNCES: &[u8] = include_bytes!("../../../spikes/assets/Fraunces-SemiBold.ttf");
+const FIGTREE: &[u8] = include_bytes!("../assets/fonts/Figtree-Regular.ttf");
+const FIGTREE_SEMI: &[u8] = include_bytes!("../assets/fonts/Figtree-SemiBold.ttf");
+const FRAUNCES: &[u8] = include_bytes!("../assets/fonts/Fraunces-SemiBold.ttf");
 
-const APP_ID: &str = "com.homeroom.proto.rune";
+const APP_ID: &str = "com.homeroom.app";
 /// The floating tab bar: its height and the gap between it and the bottom of the screen.
 pub(crate) const NAV_H: f32 = 64.0;
 pub(crate) const NAV_GAP: f32 = 12.0;
@@ -762,7 +761,7 @@ pub fn start() {
         fonts: &[FIGTREE, FIGTREE_SEMI, FRAUNCES],
         families: ("Figtree", "Figtree"),
         poll: Some(poll),
-        ..AppSpec::new("Homeroom (Rune prototype)", (420.0, 820.0), State::default, view)
+        ..AppSpec::new("Homeroom", (420.0, 820.0), State::default, view)
     });
     let _ = HANDLE.set(app.handle());
     os::install();

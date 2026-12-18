@@ -1,4 +1,4 @@
-package com.homeroom.proto.rune
+package com.homeroom.app
 
 import android.content.Intent
 import android.os.Bundle

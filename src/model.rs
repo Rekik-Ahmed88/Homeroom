@@ -333,7 +333,7 @@ impl Data {
     }
 
     /// Makes the semester fields consistent, as the web app's migration does: a file with no
-    /// semesters (an earlier prototype build) gets "Semester 1" owning every subject, and an active
+    /// semesters (older data files) gets "Semester 1" owning every subject, and an active
     /// id that names nothing falls back to the first semester. A no-op on well-formed data.
     pub fn normalize(&mut self) {
         if self.semesters.is_empty() {

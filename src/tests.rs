@@ -260,7 +260,7 @@ fn reminder_field_stays_above_the_keyboard() {
 
 #[test]
 fn changes_are_written_to_disk_and_reloaded() {
-    let dir = std::env::temp_dir().join(format!("homeroom-proto-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("homeroom-test-{}", std::process::id()));
     let path = dir.join("nested").join("homework.json");
     let mut s = State::new(model::sample(today()), today(), Some(path.clone()));
     s.toggle("h1");

@@ -1,4 +1,4 @@
-package com.homeroom.proto.rune
+package com.homeroom.app
 
 import android.app.AlarmManager
 import android.app.NotificationChannel
@@ -19,7 +19,7 @@ import java.io.File
  * data folder, so the receiver works even when the app's process is gone.
  */
 object Background {
-    const val APP_ID = "com.homeroom.proto.rune"
+    const val APP_ID = "com.homeroom.app"
     const val EXTRA_KIND = "hr.kind"
     const val EXTRA_ID = "hr.id"
     private const val PREFS = "homeroom.background"
