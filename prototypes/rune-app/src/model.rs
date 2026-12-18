@@ -2,9 +2,9 @@
 //! of `src/lib/store.ts` and `groupHomework` in `src/lib/selectors.ts`.
 //!
 //! The JSON shape is the web app's (camelCase), so a `homeroom-backup` file's `data` object
-//! deserializes straight into [`Data`]. Fields this prototype doesn't model (exams, attendance,
-//! semesters, and every setting except the reminder ones) are ignored on read, so **saving back into
-//! a real backup would drop them**: this prototype keeps its own file and never writes a backup.
+//! deserializes straight into [`Data`]. Fields this prototype doesn't model (semesters, and every
+//! setting except the reminder ones) are ignored on read, so **saving back into a real backup would
+//! drop them**: this prototype keeps its own file and never writes a backup.
 
 use serde::{Deserialize, Serialize};
 
@@ -42,6 +42,15 @@ pub struct Subject {
     pub course_code: String,
     #[serde(default)]
     pub teacher: String,
+    /// Minimum attendance % this subject aims to keep (the web app's per-subject default is 75).
+    #[serde(default = "default_target")]
+    pub attendance_target: u32,
+}
+
+pub const DEFAULT_TARGET: u32 = 75;
+
+fn default_target() -> u32 {
+    DEFAULT_TARGET
 }
 
 /// One block on the weekly timetable. Times are `HH:MM` strings, as the web app stores them.
@@ -109,6 +118,86 @@ impl Homework {
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Exam {
+    pub id: String,
+    pub subject_id: String,
+    pub title: String,
+    #[serde(default)]
+    pub notes: String,
+    /// `YYYY-MM-DD`.
+    pub date: String,
+    /// `None` until graded.
+    #[serde(default)]
+    pub score: Option<f64>,
+    pub total: f64,
+    #[serde(default)]
+    pub created_at: String,
+    /// Days before the date to remind, or `None` when off.
+    #[serde(default)]
+    pub reminder_days_before: Option<u32>,
+}
+
+impl Exam {
+    pub fn day(&self) -> Option<Date> {
+        Date::parse(&self.date)
+    }
+
+    /// `examPercent`: rounded score/total, `None` when ungraded.
+    pub fn percent(&self) -> Option<u32> {
+        let score = self.score?;
+        (self.total > 0.0).then(|| (score / self.total * 100.0).round() as u32)
+    }
+}
+
+/// What the exam sheet edits.
+#[derive(Clone, PartialEq, Debug)]
+pub struct ExamDraft {
+    pub subject_id: String,
+    pub title: String,
+    pub notes: String,
+    pub date: Date,
+    pub score: Option<f64>,
+    pub total: f64,
+    pub reminder_days_before: Option<u32>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AttendanceStatus {
+    Present,
+    Absent,
+    Late,
+    Excused,
+}
+
+impl AttendanceStatus {
+    pub const ALL: [AttendanceStatus; 4] =
+        [AttendanceStatus::Present, AttendanceStatus::Late, AttendanceStatus::Absent, AttendanceStatus::Excused];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            AttendanceStatus::Present => "Present",
+            AttendanceStatus::Late => "Late",
+            AttendanceStatus::Absent => "Absent",
+            AttendanceStatus::Excused => "Excused",
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttendanceRecord {
+    pub id: String,
+    pub subject_id: String,
+    /// `YYYY-MM-DD`.
+    pub date: String,
+    pub status: AttendanceStatus,
+    #[serde(default)]
+    pub note: String,
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Tombstone {
     pub id: String,
     pub at: i64,
@@ -136,6 +225,10 @@ pub struct Data {
     pub settings: crate::reminders::Settings,
     #[serde(default)]
     pub homework: Vec<Homework>,
+    #[serde(default)]
+    pub exams: Vec<Exam>,
+    #[serde(default)]
+    pub attendance: Vec<AttendanceRecord>,
     /// Deleted ids, so sync (later) can propagate removals.
     #[serde(default)]
     pub tombstones: Vec<Tombstone>,
@@ -193,6 +286,81 @@ impl Data {
         self.homework.retain(|h| h.id != id);
         if self.homework.len() != before {
             self.tombstones.push(Tombstone { id: id.to_string(), at: now.unix_ms });
+        }
+    }
+
+    pub fn find_exam(&self, id: &str) -> Option<&Exam> {
+        self.exams.iter().find(|e| e.id == id)
+    }
+
+    /// `addExam`: newest first.
+    pub fn add_exam(&mut self, d: ExamDraft, now: Stamp) -> String {
+        let id = now.new_id();
+        self.exams.insert(
+            0,
+            Exam {
+                id: id.clone(),
+                subject_id: d.subject_id,
+                title: d.title,
+                notes: d.notes,
+                date: d.date.to_string(),
+                score: d.score,
+                total: d.total,
+                created_at: now.iso(),
+                reminder_days_before: d.reminder_days_before,
+            },
+        );
+        id
+    }
+
+    pub fn update_exam(&mut self, id: &str, d: ExamDraft) {
+        if let Some(e) = self.exams.iter_mut().find(|e| e.id == id) {
+            e.subject_id = d.subject_id;
+            e.title = d.title;
+            e.notes = d.notes;
+            e.date = d.date.to_string();
+            e.score = d.score;
+            e.total = d.total;
+            e.reminder_days_before = d.reminder_days_before;
+        }
+    }
+
+    pub fn delete_exam(&mut self, id: &str, now: Stamp) {
+        let before = self.exams.len();
+        self.exams.retain(|e| e.id != id);
+        if self.exams.len() != before {
+            self.tombstones.push(Tombstone { id: id.to_string(), at: now.unix_ms });
+        }
+    }
+
+    pub fn record_for(&self, subject_id: &str, date: &str) -> Option<&AttendanceRecord> {
+        self.attendance.iter().find(|r| r.subject_id == subject_id && r.date == date)
+    }
+
+    /// `upsertAttendance`: one record per subject and day; marking again replaces the status.
+    pub fn upsert_attendance(&mut self, subject_id: &str, date: Date, status: AttendanceStatus, now: Stamp) {
+        let date = date.to_string();
+        if let Some(r) = self.attendance.iter_mut().find(|r| r.subject_id == subject_id && r.date == date) {
+            r.status = status;
+            return;
+        }
+        self.attendance.push(AttendanceRecord {
+            id: now.new_id(),
+            subject_id: subject_id.to_string(),
+            date,
+            status,
+            note: String::new(),
+        });
+    }
+
+    /// First launch after this prototype gained exams and attendance: a file saved by an earlier
+    /// build has neither, so give the sample data its sample exams and marks (only when the file is
+    /// still the sample data, never to a real backup).
+    pub fn seed_sample_extras(&mut self, today: Date) {
+        let sample = sample(today);
+        if self.subjects.iter().any(|s| s.id == "sub-math") && self.exams.is_empty() && self.attendance.is_empty() {
+            self.exams = sample.exams;
+            self.attendance = sample.attendance;
         }
     }
 
@@ -401,6 +569,7 @@ pub fn sample(today: Date) -> Data {
         name: name.into(),
         color,
         course_code: code.into(),
+        attendance_target: DEFAULT_TARGET,
         teacher: teacher.into(),
     };
     let hw = |id: &str, subj: &str, title: &str, notes: &str, offset: i64, p, done| Homework {
@@ -421,6 +590,17 @@ pub fn sample(today: Date) -> Data {
         start: start.into(),
         end: end.into(),
         room: room.into(),
+    };
+    let ex = |id: &str, subj: &str, title: &str, notes: &str, offset: i64, score, total| Exam {
+        id: id.into(),
+        subject_id: subj.into(),
+        title: title.into(),
+        notes: notes.into(),
+        date: today.add_days(offset).to_string(),
+        score,
+        total,
+        created_at: today.to_string(),
+        reminder_days_before: None,
     };
     let mut data = Data {
         subjects: vec![
@@ -461,9 +641,47 @@ pub fn sample(today: Date) -> Data {
             hw("h5", "sub-cs", "Binary search tree worksheet", "", 9, Priority::Low, false),
             hw("h6", "sub-math", "Practice quiz 3", "", -5, Priority::Low, true),
         ],
+        exams: vec![
+            ex("ex1", "sub-math", "Differentiation test", "Chapters 4–6, non-calculator section first.", -12, Some(34.0), 40.0),
+            ex("ex2", "sub-eng", "Macbeth close reading", "", -6, Some(28.0), 40.0),
+            ex("ex3", "sub-phy", "Mechanics midterm", "Formula sheet provided.", 3, None, 60.0),
+            ex("ex4", "sub-chem", "Moles & equations quiz", "", 8, None, 25.0),
+        ],
+        attendance: vec![],
         settings: crate::reminders::Settings::on(),
         tombstones: vec![],
     };
+    // Four weeks of marks on the timetable's weekdays, one per subject per day, like the web sample.
+    let mut n = 0;
+    for i in (1..=28).rev() {
+        let day = today.add_days(-i);
+        if day.weekday() > 4 {
+            continue;
+        }
+        let mut seen = std::collections::HashSet::new();
+        for p in data.periods.iter().filter(|p| usize::from(p.day) == day.weekday()) {
+            if !seen.insert(p.subject_id.clone()) {
+                continue;
+            }
+            n += 1;
+            let status = if n % 17 == 0 {
+                AttendanceStatus::Absent
+            } else if n % 11 == 0 {
+                AttendanceStatus::Late
+            } else if n % 23 == 0 {
+                AttendanceStatus::Excused
+            } else {
+                AttendanceStatus::Present
+            };
+            data.attendance.push(AttendanceRecord {
+                id: format!("att-{day}-{}", p.subject_id),
+                subject_id: p.subject_id.clone(),
+                date: day.to_string(),
+                status,
+                note: String::new(),
+            });
+        }
+    }
     // Two tasks start with a reminder on, so a first launch has something to show.
     for h in &mut data.homework {
         if matches!(h.id.as_str(), "h2" | "h3") {

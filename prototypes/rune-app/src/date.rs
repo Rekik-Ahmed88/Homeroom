@@ -91,6 +91,34 @@ impl Date {
         format!("{}, {} {y}", self.weekday_name(), self.short())
     }
 
+    /// The 1st of this date's month.
+    pub fn first_of_month(self) -> Date {
+        self.add_days(-i64::from(self.day_of_month() - 1))
+    }
+
+    pub fn days_in_month(self) -> u32 {
+        let (y, m, _) = self.ymd();
+        days_in_month(y, m)
+    }
+
+    /// `addMonths`: same day of the month, clamped to the target month's length.
+    pub fn add_months(self, n: i32) -> Date {
+        let (y, m, d) = self.ymd();
+        let total = y * 12 + (m as i32 - 1) + n;
+        let (y, m) = (total.div_euclid(12), total.rem_euclid(12) as u32 + 1);
+        Date::from_ymd(y, m, d.min(days_in_month(y, m))).expect("valid month")
+    }
+
+    /// "December 2026".
+    pub fn month_title(self) -> String {
+        const FULL: [&str; 12] = [
+            "January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+            "November", "December",
+        ];
+        let (y, m, _) = self.ymd();
+        format!("{} {y}", FULL[(m - 1) as usize])
+    }
+
     pub fn from_unix_secs(secs: i64) -> Date {
         Date { days: secs.div_euclid(86_400) }
     }
@@ -162,6 +190,19 @@ mod tests {
         assert_eq!(l("2026-12-20"), "Due Sun");
         assert_eq!(l("2026-12-23"), "Due Wed");
         assert_eq!(l("2026-12-24"), "Due 24 Dec");
+    }
+
+    #[test]
+    fn month_helpers() {
+        let d = Date::parse("2026-12-17").unwrap();
+        assert_eq!(d.first_of_month().to_string(), "2026-12-01");
+        assert_eq!(d.days_in_month(), 31);
+        assert_eq!(d.first_of_month().weekday(), 1, "1 Dec 2026 is a Tuesday");
+        assert_eq!(d.add_months(1).to_string(), "2027-01-17");
+        assert_eq!(d.add_months(-12).to_string(), "2025-12-17");
+        assert_eq!(Date::parse("2026-01-31").unwrap().add_months(1).to_string(), "2026-02-28", "clamps");
+        assert_eq!(Date::parse("2024-03-31").unwrap().add_months(-1).to_string(), "2024-02-29");
+        assert_eq!(d.month_title(), "December 2026");
     }
 
     #[test]

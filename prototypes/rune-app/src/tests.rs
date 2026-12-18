@@ -1,6 +1,6 @@
 use super::*;
 use crate::model::Priority;
-use rune::{Env, Runtime, TextEdit};
+use rune::{Env, Key, KeyEvent, Mods, Runtime, TextEdit};
 
 const W: f32 = 360.0;
 const H: f32 = 800.0;
@@ -30,7 +30,11 @@ fn tap(rt: &mut Runtime<State>, key: &str) {
 }
 
 fn scroll_sheet_to_end(rt: &mut Runtime<State>) {
-    let (sx, sy) = rt.find("sheet-scroll").expect("scroll area");
+    scroll_to_end_of(rt, "sheet-scroll");
+}
+
+fn scroll_to_end_of(rt: &mut Runtime<State>, key: &str) {
+    let (sx, sy) = rt.find(key).expect("scroll area");
     for _ in 0..8 {
         rt.wheel(sx, sy, -400.0);
         rt.frame(1.0 / 60.0);
@@ -635,4 +639,221 @@ fn tapping_a_notification_opens_what_it_was_about() {
     s.open_from_notification("homework", "gone");
     s.open_from_notification("what", "h1");
     assert!(s.tab == Tab::Timetable && !s.sheet_open);
+}
+
+// ---------------------------------------------------------------- exams
+
+fn press_back(rt: &mut Runtime<State>) {
+    rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+    for _ in 0..10 {
+        rt.frame(1.0 / 60.0);
+    }
+}
+
+#[test]
+fn the_exams_tab_groups_upcoming_and_graded_and_filters_by_subject() {
+    let mut rt = app();
+    tap(&mut rt, "nav-exams");
+    for id in ["ex1", "ex2", "ex3", "ex4"] {
+        assert!(has(&rt, &format!("card-{id}")), "{id} listed");
+    }
+    // Physics only: the midterm.
+    tap(&mut rt, "esub-sub-phy");
+    assert!(has(&rt, "card-ex3"));
+    assert!(!has(&rt, "card-ex1") && !has(&rt, "card-ex4"));
+    tap(&mut rt, "esub-all");
+    assert!(has(&rt, "card-ex1"));
+}
+
+#[test]
+fn a_new_exam_is_validated_like_the_web_form() {
+    let mut rt = app();
+    tap(&mut rt, "nav-exams");
+    tap(&mut rt, "exam-add");
+    assert!(rt.state.exam_sheet);
+    // The category default (1 day) is preset, the total starts at 100.
+    assert_eq!(rt.state.eform.as_ref().unwrap().reminder.text, "1");
+    assert_eq!(rt.state.eform.as_ref().unwrap().total.text, "100");
+
+    tap(&mut rt, "esave");
+    assert_eq!(rt.state.eform.as_ref().unwrap().error.as_deref(), Some("Add a title"));
+    rt.state.eform.as_mut().unwrap().title = TextEdit::new("Unit test");
+    rt.state.eform.as_mut().unwrap().total = TextEdit::new("0");
+    tap(&mut rt, "esave");
+    assert_eq!(rt.state.eform.as_ref().unwrap().error.as_deref(), Some("Total must be above zero"));
+    rt.state.eform.as_mut().unwrap().total = TextEdit::new("40");
+    rt.state.eform.as_mut().unwrap().score = TextEdit::new("41");
+    tap(&mut rt, "esave");
+    assert_eq!(rt.state.eform.as_ref().unwrap().error.as_deref(), Some("Score must be between 0 and 40"));
+    rt.state.eform.as_mut().unwrap().score = TextEdit::new("");
+    tap(&mut rt, "esave");
+    assert!(!rt.state.exam_sheet, "saved");
+    assert_eq!(rt.state.toast.as_deref(), Some("Exam added"));
+    let e = &rt.state.data.exams[0];
+    assert_eq!((e.title.as_str(), e.total, e.score, e.reminder_days_before), ("Unit test", 40.0, None, Some(1)));
+    assert_eq!(e.date, today().to_string(), "defaults to today");
+}
+
+#[test]
+fn grading_moves_an_exam_to_graded_and_stops_its_reminder() {
+    let mut s = State::new(model::sample(today()), today(), None);
+    s.data.set_exam_reminder("ex3", true);
+    let mut rt = rt_with(s);
+    tap(&mut rt, "nav-exams");
+    tap(&mut rt, "open-ex3");
+    assert_eq!(rt.state.eform.as_ref().unwrap().target.as_deref(), Some("ex3"));
+    rt.state.eform.as_mut().unwrap().score = TextEdit::new("45.5");
+    tap(&mut rt, "esave");
+    let e = rt.state.data.find_exam("ex3").unwrap();
+    assert_eq!(e.score, Some(45.5));
+    assert_eq!(e.percent(), Some(76));
+    assert!(reminders::due(&rt.state.data, &reminders::Seen::new(), today(), 8 * 60).iter().all(|r| r.item_id != "ex3"));
+}
+
+#[test]
+fn deleting_an_exam_needs_a_second_press() {
+    let mut rt = app();
+    tap(&mut rt, "nav-exams");
+    tap(&mut rt, "open-ex4");
+    scroll_to_end_of(&mut rt, "esheet-scroll");
+    tap(&mut rt, "edelete");
+    assert!(rt.state.data.find_exam("ex4").is_some(), "armed, not deleted");
+    tap(&mut rt, "edelete");
+    assert!(rt.state.data.find_exam("ex4").is_none());
+    assert_eq!(rt.state.data.tombstones.last().map(|t| t.id.as_str()), Some("ex4"));
+}
+
+#[test]
+fn the_exam_bell_toggles_and_exam_reminders_fire_once() {
+    let mut s = reminder_state();
+    s.tab = Tab::Exams;
+    let mut rt = rt_with(s);
+    // ex3 (Mechanics midterm) is 3 days out; the default is 1 day, so the bell sets 1 day: not yet due.
+    tap(&mut rt, "bell-ex3");
+    assert_eq!(rt.state.data.find_exam("ex3").unwrap().reminder_days_before, Some(1));
+    rt.state.data.settings.exam_reminder_days = Some(3);
+    rt.state.data.set_exam_reminder("ex3", true);
+    assert!(rt.state.tick(0.0, (today(), 8 * 60 + 5)));
+    assert!(rt.state.outbox.iter().any(|r| r.kind == reminders::Kind::Exam && r.body == "Exam due in 3 day(s): Mechanics midterm"));
+    // Once per day.
+    let before = rt.state.outbox.len();
+    rt.state.tick(1.0, (today(), 8 * 60 + 6));
+    assert_eq!(rt.state.outbox.len(), before);
+    tap(&mut rt, "bell-ex3");
+    assert_eq!(rt.state.data.find_exam("ex3").unwrap().reminder_days_before, None);
+}
+
+#[test]
+fn a_notification_for_an_exam_opens_its_sheet() {
+    let mut s = reminder_state();
+    s.open_from_notification("exam", "ex3");
+    assert!(s.tab == Tab::Exams && s.exam_sheet);
+    assert_eq!(s.eform.as_ref().unwrap().target.as_deref(), Some("ex3"));
+}
+
+#[test]
+fn old_files_without_exams_get_the_sample_ones_but_real_data_does_not() {
+    let mut old = model::sample(today());
+    old.exams.clear();
+    old.attendance.clear();
+    old.seed_sample_extras(today());
+    assert_eq!(old.exams.len(), 4);
+    assert!(!old.attendance.is_empty());
+    // Not the sample subjects → untouched.
+    let mut real = model::Data::default();
+    real.seed_sample_extras(today());
+    assert!(real.exams.is_empty() && real.attendance.is_empty());
+    // A web backup's exams and attendance come through, with the per-subject target.
+    let backup = r#"{"format":"homeroom-backup","version":1,"data":{"subjects":[{"id":"s","name":"X","color":"pine","attendanceTarget":80}],
+        "exams":[{"id":"e","subjectId":"s","title":"T","date":"2026-12-20","score":null,"total":40,"reminderDaysBefore":null}],
+        "attendance":[{"id":"a","subjectId":"s","date":"2026-12-10","status":"late","note":""}]}}"#;
+    let d = model::Data::from_backup(backup).unwrap();
+    assert_eq!((d.exams.len(), d.attendance.len(), d.subjects[0].attendance_target), (1, 1, 80));
+}
+
+// ---------------------------------------------------------------- attendance
+
+#[test]
+fn attendance_lists_subjects_and_opens_a_month() {
+    let mut rt = app();
+    tap(&mut rt, "nav-attendance");
+    assert!(has(&rt, "att-sub-math") && has(&rt, "att-sub-his"));
+    tap(&mut rt, "att-sub-his");
+    assert_eq!(rt.state.att_subject.as_deref(), Some("sub-his"));
+    assert_eq!(rt.state.att_month, today().first_of_month());
+    assert_eq!(rt.state.att_picked, today());
+    // Thursday is a History day: the mark buttons show.
+    assert!(has(&rt, "mark-present") && has(&rt, "mark-absent"));
+    tap(&mut rt, "att-prev-month");
+    assert_eq!(rt.state.att_month.to_string(), "2026-11-01");
+    tap(&mut rt, "att-next-month");
+    tap(&mut rt, "att-next-month");
+    assert_eq!(rt.state.att_month.to_string(), "2027-01-01");
+}
+
+#[test]
+fn marking_a_day_records_it_and_changes_the_percentage() {
+    let mut rt = app();
+    tap(&mut rt, "nav-attendance");
+    tap(&mut rt, "att-sub-his");
+    let before = study::stats(&rt.state.data.attendance, Some("sub-his"));
+    tap(&mut rt, "mark-absent");
+    assert_eq!(rt.state.toast.as_deref(), Some("Absent recorded"));
+    let after = study::stats(&rt.state.data.attendance, Some("sub-his"));
+    assert_eq!(after.absent, before.absent + 1);
+    assert!(after.percent < before.percent);
+    assert_eq!(rt.state.data.record_for("sub-his", "2026-12-17").unwrap().status, model::AttendanceStatus::Absent);
+    // Marking again replaces the status; there is still one record for the day.
+    tap(&mut rt, "mark-late");
+    let n = rt.state.data.attendance.iter().filter(|r| r.subject_id == "sub-his" && r.date == "2026-12-17").count();
+    assert_eq!(n, 1);
+    assert_eq!(rt.state.data.record_for("sub-his", "2026-12-17").unwrap().status, model::AttendanceStatus::Late);
+}
+
+#[test]
+fn a_day_without_a_class_offers_no_marks_but_a_marked_one_does() {
+    let mut rt = app();
+    tap(&mut rt, "nav-attendance");
+    tap(&mut rt, "att-sub-his");
+    // 18 Dec is a Friday: History is on the timetable (p19). 19 Dec is a Saturday: not.
+    rt.state.att_picked = today().add_days(2);
+    tap(&mut rt, "att-prev-month");
+    tap(&mut rt, "att-next-month");
+    assert!(!has(&rt, "mark-present"));
+    // A record on an off-day (e.g. a make-up class) keeps its buttons.
+    let now = rt.state.stamp();
+    rt.state.data.upsert_attendance("sub-his", today().add_days(2), model::AttendanceStatus::Present, now);
+    tap(&mut rt, "att-prev-month");
+    tap(&mut rt, "att-next-month");
+    assert!(has(&rt, "mark-present"));
+}
+
+#[test]
+fn back_leaves_the_subject_instead_of_the_app() {
+    let mut rt = app();
+    tap(&mut rt, "nav-attendance");
+    tap(&mut rt, "att-sub-math");
+    assert!(rt.state.att_subject.is_some());
+    press_back(&mut rt);
+    assert!(rt.state.att_subject.is_none(), "the Back gesture returns to the list");
+    assert!(has(&rt, "att-sub-math"));
+    // The on-screen button does the same.
+    tap(&mut rt, "att-sub-math");
+    tap(&mut rt, "att-back");
+    assert!(rt.state.att_subject.is_none());
+}
+
+#[test]
+fn the_five_tabs_all_fit_and_switch() {
+    let mut rt = app();
+    for (key, tab) in [
+        ("nav-exams", Tab::Exams),
+        ("nav-attendance", Tab::Attendance),
+        ("nav-settings", Tab::Settings),
+        ("nav-timetable", Tab::Timetable),
+        ("nav-homework", Tab::Homework),
+    ] {
+        tap(&mut rt, key);
+        assert!(rt.state.tab == tab);
+    }
 }

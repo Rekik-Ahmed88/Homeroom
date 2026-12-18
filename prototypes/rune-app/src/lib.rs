@@ -1,4 +1,5 @@
-//! Homeroom prototype: the Homework and Timetable screens in Rune, in one app with a bottom bar.
+//! Homeroom prototype: Homework, Timetable, Exams, Attendance and Settings (reminders) in Rune, in one
+//! app with a bottom bar.
 //!
 //! Mirrors `src/routes/homework.tsx` + `homework-form.tsx` and `src/routes/timetable.tsx` +
 //! `period-form.tsx` of the web app. Logic (dates, grouping, overlap checks, store operations,
@@ -10,11 +11,14 @@
 #![deny(unsafe_code)]
 
 pub mod date;
+mod attendance;
+mod exams;
 mod homework;
 pub mod model;
 mod os;
 pub mod reminders;
 mod settings;
+pub mod study;
 mod timetable;
 mod ui;
 
@@ -25,6 +29,7 @@ use std::time::Duration;
 use rune::{App, AppHandle, AppSpec, Color, Cx, El, LocalTime, Tx, WakeKey, col, el, row, text};
 
 use date::Date;
+use exams::ExamForm;
 use homework::Form;
 use model::{Data, Filter, Stamp};
 use os::Perm;
@@ -52,6 +57,8 @@ const TOAST_SECS: f64 = 3.0;
 pub(crate) enum Tab {
     Homework,
     Timetable,
+    Exams,
+    Attendance,
     Settings,
 }
 
@@ -96,6 +103,16 @@ pub(crate) struct State {
     selected_day: u8,
     period_sheet: bool,
     pform: Option<PeriodForm>,
+
+    // Exams tab
+    exam_subject: Option<String>,
+    exam_sheet: bool,
+    eform: Option<ExamForm>,
+
+    // Attendance tab: the open subject (`None` = the list), the month shown and the day picked.
+    att_subject: Option<String>,
+    att_month: Date,
+    att_picked: Date,
 }
 
 /// Today and the minute of day in the OS time zone (`localtime_r`, bionic on Android).
@@ -112,7 +129,9 @@ impl Default for State {
     fn default() -> Self {
         let (today, now_min) = local_now();
         let path = rune::dirs::AppDirs::new(APP_ID).map(|d| d.data().join("homework.json"));
-        let data = path.as_deref().and_then(load).unwrap_or_else(|| model::sample(today));
+        let mut data = path.as_deref().and_then(load).unwrap_or_else(|| model::sample(today));
+        // A file saved before exams and attendance existed: give the sample data its sample exams/marks.
+        data.seed_sample_extras(today);
         let seen = path
             .as_ref()
             .and_then(|p| std::fs::read_to_string(p.with_file_name("reminders-seen.json")).ok())
@@ -160,6 +179,12 @@ impl State {
             selected_day: (today.weekday() as u8).min(4),
             period_sheet: false,
             pform: None,
+            exam_subject: None,
+            exam_sheet: false,
+            eform: None,
+            att_subject: None,
+            att_month: today.first_of_month(),
+            att_picked: today,
         }
     }
 
@@ -217,7 +242,7 @@ impl State {
     }
 
     fn any_sheet_open(&self) -> bool {
-        self.sheet_open || self.period_sheet
+        self.sheet_open || self.period_sheet || self.exam_sheet
     }
 }
 
@@ -273,6 +298,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let content = match s.tab {
         Tab::Homework => homework::screen(s, &p),
         Tab::Timetable => timetable::screen(s, &p),
+        Tab::Exams => exams::screen(s, &p),
+        Tab::Attendance => attendance::screen(s, &p),
         Tab::Settings => settings::screen(s, &p),
     };
 
@@ -289,6 +316,14 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(nav_item("nav-timetable", "Timetable", "▦", s.tab == Tab::Timetable, &p).on_press(|s: &mut State| {
             s.toast = None;
             s.tab = Tab::Timetable;
+        }))
+        .child(nav_item("nav-exams", "Exams", "★", s.tab == Tab::Exams, &p).on_press(|s: &mut State| {
+            s.toast = None;
+            s.tab = Tab::Exams;
+        }))
+        .child(nav_item("nav-attendance", "Attendance", "✓", s.tab == Tab::Attendance, &p).on_press(|s: &mut State| {
+            s.toast = None;
+            s.tab = Tab::Attendance;
         }))
         .child(nav_item("nav-settings", "Settings", "⚙", s.tab == Tab::Settings, &p).on_press(|s: &mut State| {
             s.toast = None;
@@ -333,6 +368,11 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     if s.period_sheet {
         if let Some(f) = &s.pform {
             root = root.child(timetable::sheet(s, f, cx, &p));
+        }
+    }
+    if s.exam_sheet {
+        if let Some(f) = &s.eform {
+            root = root.child(exams::sheet(s, f, cx, &p));
         }
     }
     if let Some(msg) = &s.toast {
@@ -400,6 +440,32 @@ pub fn start() {
                 s.dark_override = Some(false);
                 s.tab = Tab::Settings;
                 s.perm = Perm::NotAsked;
+            }),
+            ("exams", |s| {
+                s.dark_override = Some(false);
+                s.tab = Tab::Exams;
+            }),
+            ("exams-dark", |s| {
+                s.dark_override = Some(true);
+                s.tab = Tab::Exams;
+            }),
+            ("exam-edit", |s| {
+                s.dark_override = Some(false);
+                s.tab = Tab::Exams;
+                s.open_exam_sheet(Some("ex3".into()));
+            }),
+            ("attendance", |s| {
+                s.dark_override = Some(false);
+                s.tab = Tab::Attendance;
+            }),
+            ("attendance-dark", |s| {
+                s.dark_override = Some(true);
+                s.tab = Tab::Attendance;
+            }),
+            ("attendance-detail", |s| {
+                s.dark_override = Some(false);
+                s.tab = Tab::Attendance;
+                s.open_attendance("sub-math");
             }),
             ("class-edit", |s| {
                 s.dark_override = Some(false);

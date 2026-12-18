@@ -20,6 +20,7 @@ pub(crate) struct Pal {
     pub(crate) primary_fg: Color,
     pub(crate) danger: Color,
     pub(crate) warn: Color,
+    pub(crate) success: Color,
     pub(crate) dark: bool,
 }
 
@@ -37,6 +38,7 @@ pub(crate) fn pal(dark: bool) -> Pal {
             primary_fg: Color::srgb(0x131c17),
             danger: Color::srgb(0xcf8779),
             warn: Color::srgb(0xd1a85c),
+            success: Color::srgb(0x8fb598),
             dark,
         }
     } else {
@@ -52,6 +54,7 @@ pub(crate) fn pal(dark: bool) -> Pal {
             primary_fg: Color::srgb(0xf3efe6),
             danger: Color::srgb(0x8f3d32),
             warn: Color::srgb(0x8a6420),
+            success: Color::srgb(0x3d5a45),
             dark,
         }
     }
@@ -238,4 +241,77 @@ pub(crate) fn switch(key: &'static str, name: &'static str, on: bool, p: &Pal) -
         .radius(14.0)
         .fill(if on { p.primary } else { p.border })
         .child(knob)
+}
+
+/// A day picker: `‹ date ›` plus Today / Tomorrow / Next week chips. `shift` moves by days, `set`
+/// jumps to a day relative to today (offset in days). Keys are `{prefix}-prev|-next|-today|…`.
+pub(crate) fn date_picker(
+    prefix: &'static str,
+    label: &'static str,
+    date: crate::date::Date,
+    hint: String,
+    p: &Pal,
+    shift: impl Fn(&mut State, i64) + Clone + 'static,
+    jump: impl Fn(&mut State, i64) + Clone + 'static,
+) -> El {
+    let prev = {
+        let shift = shift.clone();
+        el().key(format!("{prefix}-prev"))
+            .role("button")
+            .label("Previous day")
+            .focusable(true)
+            .size(44.0, 44.0)
+            .radius(12.0)
+            .center()
+            .fill(p.bg)
+            .border(1.0, p.border)
+            .child(text("‹").font(medium(18.0)).color(p.fg))
+            .on_press(move |s: &mut State| shift(s, -1))
+    };
+    let next = {
+        let shift = shift.clone();
+        el().key(format!("{prefix}-next"))
+            .role("button")
+            .label("Next day")
+            .focusable(true)
+            .size(44.0, 44.0)
+            .radius(12.0)
+            .center()
+            .fill(p.bg)
+            .border(1.0, p.border)
+            .child(text("›").font(medium(18.0)).color(p.fg))
+            .on_press(move |s: &mut State| shift(s, 1))
+    };
+    let chip_for = |name: &'static str, caption: &'static str, offset: i64| {
+        let jump = jump.clone();
+        chip(format!("{prefix}-{name}"), caption, false, p).on_press(move |s: &mut State| jump(s, offset))
+    };
+    col()
+        .gap(8.0)
+        .w_full()
+        .child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .child(prev)
+                .child(
+                    el().key(prefix.to_string())
+                        .role("status")
+                        .label(label)
+                        .grow(1.0)
+                        .h(44.0)
+                        .center()
+                        .child(text(date.long()).font(body()).color(p.fg)),
+                )
+                .child(next),
+        )
+        .child(
+            row()
+                .gap(8.0)
+                .child(chip_for("today", "Today", 0))
+                .child(chip_for("tomorrow", "Tomorrow", 1))
+                .child(chip_for("week", "Next week", 7)),
+        )
+        .child(text(hint).font(small()).color(p.muted))
 }

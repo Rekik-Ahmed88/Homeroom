@@ -126,6 +126,12 @@ impl State {
                 let day = self.data.find_period(id).map_or(0, |p| p.day);
                 self.open_period_sheet(Some(id.to_string()), day);
             }
+            Some(Kind::Exam) if self.data.find_exam(id).is_some() => {
+                self.tab = Tab::Exams;
+                self.close_sheet();
+                self.close_period_sheet();
+                self.open_exam_sheet(Some(id.to_string()));
+            }
             Some(Kind::Test) => self.tab = Tab::Settings,
             _ => {}
         }

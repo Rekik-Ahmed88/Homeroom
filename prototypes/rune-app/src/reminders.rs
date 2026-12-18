@@ -48,6 +48,7 @@ pub type Seen = BTreeMap<String, String>;
 pub enum Kind {
     Class,
     Homework,
+    Exam,
     /// "Send a test notification" from settings.
     Test,
 }
@@ -57,6 +58,7 @@ impl Kind {
         match self {
             Kind::Class => "class",
             Kind::Homework => "homework",
+            Kind::Exam => "exam",
             Kind::Test => "test",
         }
     }
@@ -64,6 +66,7 @@ impl Kind {
         match s {
             "class" => Some(Kind::Class),
             "homework" => Some(Kind::Homework),
+            "exam" => Some(Kind::Exam),
             "test" => Some(Kind::Test),
             _ => None,
         }
@@ -144,6 +147,28 @@ pub fn due(data: &Data, seen: &Seen, today: Date, now_min: u32) -> Vec<Reminder>
         };
         out.push(Reminder { kind: Kind::Homework, item_id: h.id.clone(), key: h.id.clone(), stamp, title: TITLE, body });
     }
+
+    // Exams: same rule as homework, until they are graded.
+    for e in &data.exams {
+        let (Some(reminder), Some(date)) = (e.reminder_days_before, e.day()) else { continue };
+        if e.score.is_some() {
+            continue;
+        }
+        let left = today.days_until(date);
+        if left < 0 || left > i64::from(reminder) {
+            continue;
+        }
+        let stamp = format!("{}:{today_s}", e.date);
+        if seen.get(&e.id) == Some(&stamp) {
+            continue;
+        }
+        let body = if left == 0 {
+            format!("Exam due today: {}", e.title)
+        } else {
+            format!("Exam due in {left} day(s): {}", e.title)
+        };
+        out.push(Reminder { kind: Kind::Exam, item_id: e.id.clone(), key: e.id.clone(), stamp, title: TITLE, body });
+    }
     out
 }
 
@@ -201,6 +226,17 @@ impl Data {
         for h in &mut self.homework {
             h.reminder_days_before.get_or_insert(hw);
         }
+        for e in &mut self.exams {
+            e.reminder_days_before.get_or_insert(exam);
+        }
+    }
+
+    /// The per-item bell on an exam card.
+    pub fn set_exam_reminder(&mut self, id: &str, on: bool) {
+        let default = self.settings.exam_reminder_days.unwrap_or(1);
+        if let Some(e) = self.exams.iter_mut().find(|e| e.id == id) {
+            e.reminder_days_before = on.then_some(default);
+        }
     }
 
     /// The per-item bell: on = the category default (or 1 day), off = none.
@@ -240,6 +276,7 @@ mod tests {
                 color: SubjectColor::Pine,
                 course_code: String::new(),
                 teacher: String::new(),
+                attendance_target: 75,
             }],
             periods: vec![
                 Period { id: "c1".into(), subject_id: "m".into(), day: 3, start: "09:00".into(), end: "10:00".into(), room: "214".into() },
@@ -371,5 +408,39 @@ mod tests {
         assert!(line(&d, &seen, 23 * 60 + 59).contains("No more classes today"));
         d.settings.class_reminder_minutes = None;
         assert_eq!(line(&d, &seen, 0), "Class reminders are off.");
+    }
+
+    #[test]
+    fn exams_remind_like_homework_until_graded() {
+        let mut d = data();
+        d.settings = Settings::on();
+        d.exams.push(crate::model::Exam {
+            id: "e1".into(),
+            subject_id: "m".into(),
+            title: "Midterm".into(),
+            notes: String::new(),
+            date: "2026-12-19".into(),
+            score: None,
+            total: 50.0,
+            created_at: String::new(),
+            reminder_days_before: Some(2),
+        });
+        let seen = Seen::new();
+        let r = due(&d, &seen, today(), 8 * 60);
+        let e = r.iter().find(|r| r.kind == Kind::Exam).expect("2 days out, 2 days before");
+        assert_eq!(e.body, "Exam due in 2 day(s): Midterm");
+        assert_eq!(e.stamp, "2026-12-19:2026-12-17");
+        let mut seen = Seen::new();
+        seen.insert("e1".into(), "2026-12-19:2026-12-17".into());
+        assert!(due(&d, &seen, today(), 8 * 60).iter().all(|r| r.kind != Kind::Exam), "once a day");
+        d.exams[0].score = Some(40.0);
+        assert!(due(&d, &Seen::new(), today(), 8 * 60).iter().all(|r| r.kind != Kind::Exam), "graded: no more");
+        d.exams[0].score = None;
+        d.exams[0].date = "2026-12-16".into();
+        assert!(due(&d, &Seen::new(), today(), 8 * 60).iter().all(|r| r.kind != Kind::Exam), "past: no");
+        d.exams[0].date = "2026-12-30".into();
+        d.exams[0].reminder_days_before = None;
+        d.enable_all_reminders();
+        assert_eq!(d.exams[0].reminder_days_before, Some(1), "enable-all fills exams too");
     }
 }
