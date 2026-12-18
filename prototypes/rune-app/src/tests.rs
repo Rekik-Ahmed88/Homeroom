@@ -1502,7 +1502,6 @@ fn the_two_wipes_need_two_taps_and_can_be_undone() {
     tap(&mut rt, "dg-sample");
     assert_eq!(rt.state.data.subjects_in_scope().len(), 7);
     assert_eq!(rt.state.data.homework_in_scope().len(), 6);
-    // Undo goes back one step (to the empty data), and then there is nothing more to undo.
     scroll_to_end_of(&mut rt, "settings-screen");
     let sample_loaded = rt.state.data.clone();
     assert_ne!(sample_loaded, before);
@@ -1512,9 +1511,10 @@ fn the_two_wipes_need_two_taps_and_can_be_undone() {
     let emptied = rt.state.undo.as_ref().map(|(w, _)| *w);
     assert_eq!(emptied, Some("start fresh"));
     rt.state.undo_import();
-    assert_eq!(rt.state.data.subjects, sample_loaded.subjects);
-    assert_eq!(rt.state.data.homework, sample_loaded.homework);
-    assert_eq!(rt.state.data.exams, sample_loaded.exams);
+    // Saving bumps `rev`; everything else must come back exactly.
+    let mut restored = rt.state.data.clone();
+    restored.rev = sample_loaded.rev;
+    assert_eq!(restored, sample_loaded);
 }
 
 #[test]
@@ -1524,4 +1524,33 @@ fn tombstones_from_a_wipe_survive_an_export() {
     s.danger_pressed(semesters::Danger::Fresh);
     let parsed = backup::parse(&backup::export(&s.data, 5)).unwrap().data;
     assert!(parsed.tombstones.iter().any(|t| t.id == "sub-math") && parsed.subjects.is_empty());
+}
+
+#[test]
+fn deleting_a_subject_takes_its_reminders_and_closed_app_alarms_with_it() {
+    let mut rt = app();
+    rt.state.data.settings = reminders::Settings::on();
+    let now = background::local_ms(today(), 6 * 60, 0);
+    rt.state.sync_background(now, 0);
+    let mentions_math = |plan: &[background::Planned], d: &Data| {
+        plan.iter().any(|p| {
+            d.periods.iter().any(|x| x.id == p.id && x.subject_id == "sub-math")
+                || d.homework.iter().any(|h| h.id == p.id && h.subject_id == "sub-math")
+                || d.exams.iter().any(|e| e.id == p.id && e.subject_id == "sub-math")
+        })
+    };
+    let before = rt.state.planned.clone().unwrap();
+    assert!(mentions_math(&before, &rt.state.data), "the sample has math reminders to begin with");
+    let math_data = rt.state.data.clone();
+    tap(&mut rt, "nav-attendance");
+    tap(&mut rt, "att-edit-sub-math");
+    scroll_to_end_of(&mut rt, "ssheet-scroll");
+    tap(&mut rt, "sdelete");
+    tap(&mut rt, "sdelete");
+    rt.state.sync_background(now, 0);
+    let after = rt.state.planned.clone().unwrap();
+    assert!(!after.iter().any(|p| mentions_math(std::slice::from_ref(p), &math_data)), "no alarm for a deleted subject");
+    assert!(after.len() < before.len());
+    let due = reminders::due(&rt.state.data, &Seen::new(), today(), 7 * 60 + 40);
+    assert!(!due.iter().any(|r| math_data.periods.iter().any(|x| x.id == r.item_id && x.subject_id == "sub-math")));
 }
