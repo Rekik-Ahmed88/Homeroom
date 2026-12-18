@@ -9,25 +9,36 @@
 
 #![deny(unsafe_code)]
 
-pub mod backup;
+/// The text field behind an `on_edit`: the open form's `field`, or `State::sink` if the form is gone
+/// (a sheet that is still sliding out after Save must not panic on a late keystroke).
+macro_rules! edit {
+    ($s:ident, $form:ident, $field:ident) => {
+        match $s.$form.as_mut() {
+            Some(f) => &mut f.$field,
+            None => &mut $s.sink,
+        }
+    };
+}
+
+mod backup;
 mod backup_ui;
-pub mod date;
+mod date;
 mod attendance;
-pub mod background;
+mod background;
 mod exams;
 mod homework;
 mod icons;
 mod icons_data;
-pub mod manage;
-pub mod model;
+mod manage;
+mod model;
 mod os;
-pub mod reminders;
+mod reminders;
 mod semesters;
 mod settings;
-pub mod study;
+mod study;
 mod subjects;
 mod timetable;
-pub mod today;
+mod today;
 mod ui;
 
 use std::path::PathBuf;
@@ -140,6 +151,8 @@ pub(crate) struct State {
 
     // Settings: semester rename draft / delete confirmation, and which wipe is armed
     sem_rename: Option<rune::TextEdit>,
+    /// Where a late edit goes when its form is already gone; never shown.
+    sink: rune::TextEdit,
     sem_confirm_remove: bool,
     danger_armed: Option<semesters::Danger>,
 
@@ -261,6 +274,7 @@ impl State {
             att_month: today.first_of_month(),
             att_picked: today,
             sem_rename: None,
+            sink: rune::TextEdit::new(""),
             sem_confirm_remove: false,
             danger_armed: None,
             subject_sheet: false,
@@ -401,7 +415,11 @@ pub(crate) fn nav_clear(bottom: f32) -> f32 {
 }
 
 fn view(s: &State, cx: &mut Cx<State>) -> El {
-    let dark = s.dark_override.unwrap_or_else(|| cx.system_dark());
+    let dark = s.dark_override.unwrap_or_else(|| match s.data.settings.theme.as_str() {
+        "dark" => true,
+        "light" => false,
+        _ => cx.system_dark(),
+    });
     let mut p = pal(dark);
     let [top, right, bottom, left] = cx.safe_area();
     p.clear = nav_clear(bottom);
@@ -497,26 +515,22 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .on_press(|s: &mut State| s.open_period_sheet(None, s.selected_day)),
         );
     }
-    if s.sheet_open {
-        if let Some(f) = &s.form {
+    if s.sheet_open
+        && let Some(f) = &s.form {
             root = root.child(homework::sheet(s, f, cx, &p));
         }
-    }
-    if s.period_sheet {
-        if let Some(f) = &s.pform {
+    if s.period_sheet
+        && let Some(f) = &s.pform {
             root = root.child(timetable::sheet(s, f, cx, &p));
         }
-    }
-    if s.exam_sheet {
-        if let Some(f) = &s.eform {
+    if s.exam_sheet
+        && let Some(f) = &s.eform {
             root = root.child(exams::sheet(s, f, cx, &p));
         }
-    }
-    if s.subject_sheet {
-        if let Some(f) = &s.sform {
+    if s.subject_sheet
+        && let Some(f) = &s.sform {
             root = root.child(subjects::sheet(s, f, cx, &p));
         }
-    }
     if let Some(pending) = &s.import_pending {
         root = root.child(backup_ui::dialog(s, pending, cx, &p));
     }

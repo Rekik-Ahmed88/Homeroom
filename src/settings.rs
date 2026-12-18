@@ -121,6 +121,12 @@ impl State {
         self.toast = Some("Now leave the app (Home, or swipe it away): a notification arrives in about a minute".into());
     }
 
+    /// `"system"`, `"light"` or `"dark"`, stored in the settings the way the web app did.
+    pub(crate) fn set_theme(&mut self, theme: &str) {
+        self.data.settings.theme = theme.to_string();
+        self.persist();
+    }
+
     pub(crate) fn set_reminders_master(&mut self, on: bool) {
         self.toast = None;
         if on {
@@ -368,6 +374,22 @@ pub(crate) fn screen(s: &State, p: &Pal) -> El {
 
     let backup = crate::backup_ui::card(s, p);
 
+    let mut themes = row().w_full().gap(8.0);
+    for (key, theme, caption) in [("theme-system", "system", "System"), ("theme-light", "light", "Light"), ("theme-dark", "dark", "Dark")] {
+        let on = st.theme == theme || (theme == "system" && !matches!(st.theme.as_str(), "light" | "dark"));
+        themes = themes.child(chip(key.into(), caption, on, p).on_press(move |s: &mut State| s.set_theme(theme)));
+    }
+    let appearance = col()
+        .w_full()
+        .gap(12.0)
+        .px(16.0)
+        .py(16.0)
+        .radius(16.0)
+        .fill(p.elevated)
+        .border(1.0, p.border)
+        .child(text("Theme").font(medium(16.0)).color(p.fg))
+        .child(themes);
+
     col()
         .key("settings-screen")
         .w_full()
@@ -380,6 +402,7 @@ pub(crate) fn screen(s: &State, p: &Pal) -> El {
         .pb(p.clear + 16.0)
         .gap(16.0)
         .child(text("Settings").font(heading(32.0)).color(p.fg))
+        .child(appearance)
         .child(crate::semesters::card(s, p))
         .child(backup)
         .child(card)

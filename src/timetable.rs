@@ -431,7 +431,7 @@ pub(crate) fn sheet(s: &State, f: &PeriodForm, cx: &mut Cx<State>, p: &Pal) -> E
             .label("Room")
             .placeholder("214 or Lab 2", p.muted)
             .single_line()
-            .on_edit(|s: &mut State| &mut s.pform.as_mut().expect("form while the sheet is open").room),
+            .on_edit(|s: &mut State| edit!(s, pform, room)),
         false,
         p,
     );

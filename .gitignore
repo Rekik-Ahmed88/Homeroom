@@ -1,39 +1,16 @@
-# deps / build
-node_modules/
-dist/
-*.local
-
-# tauri
-src-tauri/target/
-src-tauri/gen/
-
-# router codegen cache
-.tanstack/
-
-# local tooling / scratch
-opencode.json
-artifacts/
-attachments/
-*.mp4
-
-# os / editor
-.DS_Store
-Thumbs.db
-.vscode/
-.idea/
-*.log
+# build output
+target/
+*.apk
+*.aab
 
 # signing keys must never be committed (release updates need the same key)
 *.keystore
 *.jks
 *.idsig
 
-# spikes (framework evaluation, see spikes/SPEC.md)
-spikes/**/target/
-spikes/**/gen/
-spikes/**/*.apk
-
-# prototypes
-prototypes/**/target/
-prototypes/**/gen/
-prototypes/**/*.apk
+# local data and tooling
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

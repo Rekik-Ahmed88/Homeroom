@@ -37,12 +37,12 @@ fn owned(name: &'static str, stroke: f32) -> OwnedIcon {
 
 /// A lucide icon `size` points square at lucide's stroke width. Colour it with `.color()`.
 pub(crate) fn icon(name: &'static str, size: f32) -> El {
-    rune_icon(&owned(name, STROKE), size)
+    rune_icon(owned(name, STROKE), size)
 }
 
 /// Same, with an explicit stroke width.
 pub(crate) fn icon_weight(name: &'static str, size: f32, stroke: f32) -> El {
-    rune_icon(&owned(name, stroke), size)
+    rune_icon(owned(name, stroke), size)
 }
 
 #[cfg(test)]

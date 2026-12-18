@@ -101,8 +101,7 @@ fn list(s: &State, p: &Pal) -> El {
         .scroll(ScrollSpec { stick_bottom: false })
         .gap(8.0)
         .pb(p.clear + 8.0);
-    let mut row_index = 0;
-    for sub in s.data.subjects_in_scope() {
+    for (row_index, sub) in s.data.subjects_in_scope().into_iter().enumerate() {
         let st = stats(marks.iter().copied(), Some(&sub.id));
         let target = sub.attendance_target;
         let below = st.percent.is_some_and(|v| v < target);
@@ -181,10 +180,9 @@ fn list(s: &State, p: &Pal) -> El {
                     .child(main)
                     .child(pencil),
                 row_index,
-                35.0,
+                25.0,
             ),
         );
-        row_index += 1;
     }
     col()
         .key("attendance-screen")
@@ -304,7 +302,7 @@ fn detail(s: &State, subject_id: &str, p: &Pal) -> El {
     let lead = month.weekday();
     let mut cells: Vec<Option<Date>> = vec![None; lead];
     cells.extend((0..month.days_in_month()).map(|i| Some(month.add_days(i64::from(i)))));
-    while cells.len() % 7 != 0 {
+    while !cells.len().is_multiple_of(7) {
         cells.push(None);
     }
     for week in cells.chunks(7) {

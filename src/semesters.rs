@@ -182,7 +182,10 @@ pub(crate) fn card(s: &State, p: &Pal) -> El {
                             .label("Semester name")
                             .placeholder("Semester name", p.muted)
                             .single_line()
-                            .on_edit(|s: &mut State| s.sem_rename.as_mut().expect("draft while renaming")),
+                            .on_edit(|s: &mut State| match s.sem_rename.as_mut() {
+                                Some(e) => e,
+                                None => &mut s.sink,
+                            }),
                         false,
                         p,
                     )),

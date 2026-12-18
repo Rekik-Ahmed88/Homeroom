@@ -54,9 +54,9 @@ fn blank_form(target: Option<String>, s: &State, default_subject: Option<&str>) 
             .unwrap_or_default(),
         title: TextEdit::new(ex.map_or("", |e| e.title.as_str())),
         notes: TextEdit::new(ex.map_or("", |e| e.notes.as_str())),
-        score: TextEdit::new(&ex.and_then(|e| e.score).map_or(String::new(), num)),
-        total: TextEdit::new(&num(ex.map_or(100.0, |e| e.total))),
-        reminder: TextEdit::new(&reminder.map_or(String::new(), |d| d.to_string())),
+        score: TextEdit::new(ex.and_then(|e| e.score).map_or(String::new(), num)),
+        total: TextEdit::new(num(ex.map_or(100.0, |e| e.total))),
+        reminder: TextEdit::new(reminder.map_or(String::new(), |d| d.to_string())),
         date: ex.and_then(Exam::day).unwrap_or(s.today),
         target,
         subject_open: false,
@@ -332,7 +332,7 @@ pub(crate) fn sheet(s: &State, f: &ExamForm, cx: &mut Cx<State>, p: &Pal) -> El 
             .label("Title")
             .placeholder("Midterm, quiz, final", p.muted)
             .single_line()
-            .on_edit(|s: &mut State| &mut s.eform.as_mut().expect("form while the sheet is open").title),
+            .on_edit(|s: &mut State| edit!(s, eform, title)),
         false,
         p,
     ));
@@ -399,7 +399,7 @@ pub(crate) fn sheet(s: &State, f: &ExamForm, cx: &mut Cx<State>, p: &Pal) -> El 
             .label("Notes")
             .placeholder("Topics covered, things to revise", p.muted)
             .return_inserts_newline(true)
-            .on_edit(|s: &mut State| &mut s.eform.as_mut().expect("form while the sheet is open").notes),
+            .on_edit(|s: &mut State| edit!(s, eform, notes)),
         true,
         p,
     );
@@ -410,7 +410,7 @@ pub(crate) fn sheet(s: &State, f: &ExamForm, cx: &mut Cx<State>, p: &Pal) -> El 
             .placeholder("Off", p.muted)
             .single_line()
             .input_mode(rune::InputMode::Numeric)
-            .on_edit(|s: &mut State| &mut s.eform.as_mut().expect("form while the sheet is open").reminder),
+            .on_edit(|s: &mut State| edit!(s, eform, reminder)),
         false,
         p,
     );
@@ -436,10 +436,10 @@ pub(crate) fn sheet(s: &State, f: &ExamForm, cx: &mut Cx<State>, p: &Pal) -> El 
                 .w_full()
                 .gap(12.0)
                 .child(number("escore", "Score", "Optional", &f.score, |s: &mut State| {
-                    &mut s.eform.as_mut().expect("form while the sheet is open").score
+                    edit!(s, eform, score)
                 }))
                 .child(number("etotal", "Out of", "100", &f.total, |s: &mut State| {
-                    &mut s.eform.as_mut().expect("form while the sheet is open").total
+                    edit!(s, eform, total)
                 })),
         )
         .child(field_label("Notes", p))

@@ -1032,7 +1032,8 @@ fn a_web_backup_survives_import_and_export_unchanged() {
     assert_eq!(out["format"], "homeroom-backup");
     assert_eq!(out["version"], 1);
     assert_eq!(canon(&out["data"]), canon(&web_data()), "nothing lost or invented");
-    for kept in ["futureTopLevel"] {
+    {
+        let kept = "futureTopLevel";
         assert!(out["data"].get(kept).is_some(), "{kept}");
     }
     assert_eq!(out["data"]["settings"]["futureSetting"], "keep me");
@@ -1095,7 +1096,7 @@ fn replacing_tombstones_what_the_backup_lacks_and_moves_rev_past_both() {
     assert_eq!(next.subjects, incoming.subjects);
     assert_eq!(next.homework, incoming.homework);
     assert_eq!(next.settings, incoming.settings);
-    // The prototype sample's homework h1..h6 aren't in the web backup: tombstoned at `now`.
+    // The sample's homework h1..h6 aren't in the web backup: tombstoned at `now`.
     let tomb = |id: &str| next.tombstones.iter().find(|t| t.id == id).map(|t| t.at);
     assert_eq!(tomb("h1"), Some(5_000_000_000_000));
     assert_eq!(tomb("old"), Some(100), "earlier tombstones are kept");
@@ -1281,7 +1282,7 @@ fn a_failed_write_is_reported() {
 fn saving_bumps_rev_and_a_file_from_an_earlier_build_gets_a_semester() {
     let dir = scratch("old");
     let path = dir.join("homework.json");
-    // What the previous prototype build wrote: no semesters, no rev, subjects without a semester.
+    // What an older build wrote: no semesters, no rev, subjects without a semester.
     let mut old = serde_json::to_value(model::sample(today())).unwrap();
     for key in ["semesters", "activeSemesterId", "rev"] {
         old.as_object_mut().unwrap().remove(key);
@@ -1313,23 +1314,9 @@ fn settings_not_shown_in_this_build_survive_a_reminder_change() {
     assert_eq!(s.data.settings.extra["futureSetting"], "keep me");
 }
 
-/// Not a check: writes what this build exports, so the web app's own `parseBackup` can be run on it
-/// (`HOMEROOM_DUMP_DIR=… cargo test --lib dump_exports -- --ignored`, see README).
-#[test]
-#[ignore]
-fn dump_exports_for_the_web_parser() {
-    let Ok(dir) = std::env::var("HOMEROOM_DUMP_DIR") else { return };
-    let imported = backup::parse(WEB_BACKUP).unwrap().data;
-    std::fs::write(format!("{dir}/reexport-of-web-backup.json"), backup::export(&imported, 1_773_300_000_000)).unwrap();
-    let mut applied = backup::apply(&model::sample(today()), imported, 1_773_300_000_000);
-    applied.settings.reminders_enabled = true;
-    std::fs::write(format!("{dir}/after-replace.json"), backup::export(&applied, 1_773_300_000_001)).unwrap();
-    std::fs::write(format!("{dir}/prototype-sample.json"), backup::export(&model::sample(today()), 1_773_300_000_002)).unwrap();
-}
-
 #[test]
 fn the_web_apps_days_and_times_mean_the_same_here() {
-    // The web sample and this prototype's sample describe the same week; if `day` counted from a
+    // The web sample and this app's sample describe the same week; if `day` counted from a
     // different weekday (or times were read differently) the imported timetable would differ.
     let web = backup::parse(WEB_BACKUP).unwrap().data;
     let own = model::sample(today());
@@ -2034,4 +2021,25 @@ fn a_swipe_on_the_bar_leaves_settings_too() {
     assert_eq!(rt.state.tab, Tab::Settings);
     swipe_bar(&mut rt, "nav-today", "nav-exams");
     assert_eq!(rt.state.tab, Tab::Exams);
+}
+
+#[test]
+fn the_theme_chips_set_the_theme_and_keep_it_across_a_restart() {
+    let dir = std::env::temp_dir().join(format!("homeroom-test-theme-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("homework.json");
+    let mut state = State::new(model::sample(today()), today(), Some(path.clone()));
+    state.tab = Tab::Today;
+    let mut rt = rt_with(state);
+    tap(&mut rt, "nav-settings");
+    assert_eq!(rt.state.data.settings.theme, "system");
+    tap(&mut rt, "theme-dark");
+    assert_eq!(rt.state.data.settings.theme, "dark");
+    tap(&mut rt, "theme-light");
+    assert_eq!(rt.state.data.settings.theme, "light");
+    tap(&mut rt, "theme-system");
+    tap(&mut rt, "theme-dark");
+    let saved = Data::from_json(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(saved.settings.theme, "dark", "written to the data file, so a backup carries it");
+    std::fs::remove_dir_all(&dir).ok();
 }

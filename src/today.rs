@@ -148,7 +148,7 @@ fn section_head(title: &'static str, link_key: &'static str, link: &'static str,
             row()
                 .key(link_key)
                 .role("button")
-                .label(format!("{link}"))
+                .label(link.to_string())
                 .focusable(true)
                 .h(44.0)
                 .gap(4.0)

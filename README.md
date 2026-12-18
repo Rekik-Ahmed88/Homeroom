@@ -1,82 +1,97 @@
 # Homeroom
 
-A local-first student planner: timetable, homework, exams, and attendance — wrapped as a Tauri desktop/Android app with an optional web preview. No accounts, no cloud: data lives on the device (localStorage + JSON backup), with encrypted peer-to-peer LAN sync between devices.
+A local-first student planner: timetable, homework, exams and attendance. Written in Rust with [Rune](https://github.com/anomalyco/rune): one code base, drawn by the GPU, no webview. Runs on Android and on Linux / Windows desktops. No accounts, no cloud: your data is one JSON file on the device, with export and import as backup.
 
-![stack](https://img.shields.io/badge/tauri-v2-blue) ![react](https://img.shields.io/badge/react-19-blue) ![tailwind](https://img.shields.io/badge/tailwind-v4-blue) ![license](https://img.shields.io/badge/license-GPL--3.0-blue)
+![license](https://img.shields.io/badge/license-GPL--3.0-blue)
 
 > [!NOTE]
-> Homeroom is a side project I build in my free time, with the help of local LLMs.
-
-## Screenshots
+> Homeroom is a side project I build in my free time, with the help of LLMs.
 
 | Today | Timetable | Homework |
 |---|---|---|
-| ![Today](screenshots/today.png) | ![Timetable](screenshots/timetable.png) | ![Homework](screenshots/homework.png) |
+| ![Today](docs/screenshots/today.png) | ![Timetable](docs/screenshots/timetable.png) | ![Homework](docs/screenshots/homework.png) |
 
 | Exams | Attendance |
 |---|---|
-| ![Exams](screenshots/exams.png) | ![Attendance](screenshots/attendance.png) |
+| ![Exams](docs/screenshots/exams.png) | ![Attendance](docs/screenshots/attendance.png) |
 
 ## Features
 
-- **Today** — greeting, attendance ring, classes due, homework due soon, upcoming exams
-- **Timetable** — week grid with now-line, periods per subject, room labels
-- **Homework / Exams** — filters, groups (open/done, upcoming/graded), per-item reminder days
-- **Attendance** — per-subject stats, skip budget, month calendar, pick-any-day marking
-- **Semesters** — each semester keeps its own subjects + items; sample week loader, start-fresh wipe
-- **Reminders** — in-app toasts + OS notifications (class N-min, homework/exam N-days)
-- **Sync** — end-to-end encrypted LAN sync (X25519 + ChaCha20). One device taps “Generate QR code” (becomes host), the other taps “Scan QR code” to pair + sync; merge-or-overwrite on first sync, auto-sync on open
-- **Backup** — export/import whole database as JSON (with tombstones so deletes propagate)
+- **Today**: greeting, attendance ring, what is due, today's classes with one-tap Present / Late / Absent / Excused, homework due soon, upcoming exams.
+- **Timetable**: week grid with a live now-line, a sheet per class (overlap checks), rooms.
+- **Homework / Exams**: filters by subject and state, groups (open / done, upcoming / graded), a bell per item.
+- **Attendance**: per-subject percentage, skip budget against a target, month calendar, mark any day.
+- **Semesters**: each keeps its own subjects and items; load a sample week or start fresh (both can be undone).
+- **Reminders**: system notifications for classes (minutes before), homework and exams (days before), also when the app is closed on Android (alarms armed from the Rust plan).
+- **Backup**: export and import the whole database as JSON (the format of the earlier Tauri versions works too). Light, dark or system theme.
+- Swipe the tab bar to change tabs; swipe a sheet down to close it.
 
-## Project structure
+Not ported yet: LAN sync between devices (the old implementation is in the git history at `09448bc`).
 
-```
-src/
-  main.tsx            entry (theme pre-paint, hash router)
-  routes/             Today, Timetable, Homework, Exams, Attendance (plain components)
-  components/         app-shell, settings-drawer, settings/*, forms, cards, ui/*
-  lib/
-    router.tsx        tiny hash router (Link, usePathname, search params)
-    store.ts          zustand + persist database + CRUD
-    types.ts          Semester/Subject/Period/Homework/Exam/Attendance/Settings
-    dates.ts          zero-dep date helpers
-    selectors.ts      derived queries (stats, groups, bounds)
-    merge.ts          commutative sync merge + tombstones
-    sync.ts           P2P orchestration (Tauri commands)
-    backup.ts         export/import
-    notify.ts / reminders.ts / theme.ts / toast.ts
-src-tauri/
-  src/lib.rs          plugins + sync commands
-  src/sync.rs         TCP LAN sync (host/guest, pairing)
-  capabilities/       desktop + mobile permissions
-scripts/              AppImage + Android env helpers
-```
+## Install
+
+Download from the [Releases](../../releases) page:
+
+- **Android**: `homeroom-arm64-v8a.apk` (Android 8+, 64-bit ARM). It is signed with the same key as the earlier releases, so it installs over them; the old app's data is *not* carried over (see below).
+- **Linux**: the AppImage, or the tarball.
+- **Windows**: the setup `.exe`, or the zip.
+
+### Coming from the Tauri versions (0.1.x)
+
+The new app cannot read the old app's browser storage. Before updating, in the old app open Settings → Backup → **Export**, and after installing the new one use Settings → Backup → **Import…** and pick that file.
 
 ## Develop
 
-```bash
-npm install
-npm run dev          # web preview on :8080
-npm run tauri:dev    # desktop window
-npm run typecheck
-npm run build        # static web build -> dist/
-npm run tauri:build  # desktop bundle (AppImage on Linux, NSIS setup on Windows)
-```
-
-Android (see `scripts/android-env.sh` for `JAVA_HOME`/`ANDROID_HOME`/`NDK_HOME`):
+Toolchain: Rust 1.99.1 (`rust-toolchain.toml`; Rune's `dev` branch pins it) and a C linker. The desktop window needs a display; tests and snapshots do not.
 
 ```bash
-npm run android:dev
-npm run android:apk
+cargo run                      # desktop window
+cargo test                     # headless: logic and the UI through Rune's test runtime
+cargo clippy --all-targets -- -D warnings
+
+# a screenshot without a display (scenes live in src/lib.rs):
+RUNE_DIRS_ROOT=/tmp/hr cargo run --features snapshots -- --scene today --snap /tmp/today.png
 ```
 
-## Notes
+`RUNE_DIRS_ROOT=<dir>` moves the data file; by default it is `homework.json` in the app's data folder (`~/.local/share/com.homeroom.app` on Linux, `%APPDATA%\com.homeroom.app` on Windows, the app's private storage on Android).
 
-- Hash routing (not browser history) so `tauri://` / file builds work.
-- `clsx` was inlined into `lib/utils.ts`; only `tailwind-merge` is kept for `cn()`.
-- Build-time packages (`vite`, `typescript`, `tailwindcss`, …) live in `devDependencies`.
-- The unused `tauri-plugin-shell` was removed; the barcode scanner is dynamically imported so it stays out of the web bundle.
+### Android
 
-## License
+You need the Android SDK (platform 35, build-tools 35), NDK 27, a JDK, `kotlinc` (2.1) and the Rune CLI at the pinned revision:
 
-GPL-3.0-only — see [LICENSE](LICENSE).
+```bash
+cargo install --git https://github.com/anomalyco/rune --rev <rev in Cargo.toml> rune-cli
+export ANDROID_HOME=… ANDROID_NDK_HOME=…
+rune android build --release --abi arm64-v8a            # debug-signed APK, for trying it out
+```
+
+A release build is signed through `RUNE_ANDROID_KEYSTORE`, `RUNE_ANDROID_STORE_PASS`, `RUNE_ANDROID_KEY_ALIAS` and `RUNE_ANDROID_KEY_PASS`; CI does this from the repository secrets. Package id `com.homeroom.app`, version and versionCode are in `AndroidManifest.xml` (bump `versionCode` with every release; the Tauri releases ended at 1001).
+
+### Desktop packages
+
+```bash
+rune bundle --format tar-gz,appimage      # Linux;  win-setup,win-zip on Windows
+```
+
+### Releasing
+
+Actions → **Release** → Run workflow, enter the tag. It builds the signed APK, the Linux and Windows packages and publishes the release. The `ci.yml` workflow lints and tests every push.
+
+## Layout
+
+```
+src/lib.rs          app state, shell (header, floating tab bar), timers, screenshot scenes
+src/ui.rs           palette, shared widgets, sheet motion and swipe-to-dismiss
+src/{today,homework,timetable,exams,attendance,settings}.rs   one screen each
+src/{subjects,semesters,backup_ui}.rs                         sheets and Settings cards
+src/{model,date,study,manage,backup,reminders,background}.rs  pure logic, no UI (tested)
+src/os.rs           notifications behind a small interface + the Android JNI glue
+src/tests.rs        UI tests through Rune's headless runtime
+android/            Kotlin: HomeroomActivity, closed-app reminder receiver and boot receiver
+res/                Android launcher icons          assets/  fonts and the desktop icon
+docs/NOTES.md       how each web screen maps to the Rust one, and things to know
+```
+
+## Licence
+
+GPL-3.0-only, see [LICENSE](LICENSE). Bundled third-party material: see [THIRD_PARTY.md](THIRD_PARTY.md).

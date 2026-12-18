@@ -158,7 +158,7 @@ pub(crate) fn card(s: &State, p: &Pal) -> El {
         .border(1.0, p.border)
         .child(text("Backup").font(medium(16.0)).color(p.fg))
         .child(
-            text("Save everything to a file, or replace this device's data with a Homeroom backup. Files from the web app work here, and the other way round.")
+            text("Save everything to a file, or replace this device's data with a Homeroom backup. Backups from the older Homeroom app (the web and Tauri versions) work too.")
                 .font(small())
                 .color(p.muted)
                 .wrap(),

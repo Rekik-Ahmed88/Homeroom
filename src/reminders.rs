@@ -30,7 +30,7 @@ pub struct Settings {
     /// The web app's profile name. Not shown anywhere yet; kept so a backup round-trips it.
     #[serde(default)]
     pub student_name: String,
-    /// `"system"`, `"light"` or `"dark"` in the web app. The app follows the system theme.
+    /// `"system"` (the default), `"light"` or `"dark"`.
     #[serde(default = "default_theme")]
     pub theme: String,
     #[serde(default)]

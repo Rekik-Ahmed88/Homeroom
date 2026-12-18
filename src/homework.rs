@@ -36,7 +36,7 @@ pub(crate) fn blank_form(target: Option<String>, data: &Data, today: Date, defau
             .unwrap_or_default(),
         title: TextEdit::new(hw.map_or("", |h| h.title.as_str())),
         notes: TextEdit::new(hw.map_or("", |h| h.notes.as_str())),
-        reminder: TextEdit::new(&hw.and_then(|h| h.reminder_days_before).map_or(String::new(), |d| d.to_string())),
+        reminder: TextEdit::new(hw.and_then(|h| h.reminder_days_before).map_or(String::new(), |d| d.to_string())),
         due: hw.and_then(Homework::due).unwrap_or(today),
         priority: hw.map_or(Priority::Medium, |h| h.priority),
         target,
@@ -286,7 +286,7 @@ pub(crate) fn sheet(s: &State, f: &Form, cx: &mut Cx<State>, p: &Pal) -> El {
             .label("Title")
             .placeholder("Essay, worksheet, lab write-up", p.muted)
             .single_line()
-            .on_edit(|s: &mut State| &mut s.form.as_mut().expect("form while the sheet is open").title),
+            .on_edit(|s: &mut State| edit!(s, form, title)),
         false,
         p,
     ));
@@ -405,7 +405,7 @@ pub(crate) fn sheet(s: &State, f: &Form, cx: &mut Cx<State>, p: &Pal) -> El {
             .label("Notes")
             .placeholder("Pages, questions, reminders", p.muted)
             .return_inserts_newline(true)
-            .on_edit(|s: &mut State| &mut s.form.as_mut().expect("form while the sheet is open").notes),
+            .on_edit(|s: &mut State| edit!(s, form, notes)),
         true,
         p,
     );
@@ -417,7 +417,7 @@ pub(crate) fn sheet(s: &State, f: &Form, cx: &mut Cx<State>, p: &Pal) -> El {
             .placeholder("Off", p.muted)
             .single_line()
             .input_mode(rune::InputMode::Numeric)
-            .on_edit(|s: &mut State| &mut s.form.as_mut().expect("form while the sheet is open").reminder),
+            .on_edit(|s: &mut State| edit!(s, form, reminder)),
         false,
         p,
     );

@@ -51,7 +51,7 @@ fn blank_form(target: Option<String>, s: &State, then: Then) -> SubjectForm {
         name: TextEdit::new(sub.map_or("", |x| x.name.as_str())),
         code: TextEdit::new(sub.map_or("", |x| x.course_code.as_str())),
         teacher: TextEdit::new(sub.map_or("", |x| x.teacher.as_str())),
-        target_pct: TextEdit::new(&sub.map_or(DEFAULT_TARGET, |x| x.attendance_target).to_string()),
+        target_pct: TextEdit::new(sub.map_or(DEFAULT_TARGET, |x| x.attendance_target).to_string()),
         color: sub.map_or(SubjectColor::Slate, |x| x.color),
         target,
         confirm_delete: false,
@@ -169,7 +169,7 @@ pub(crate) fn sheet(s: &State, f: &SubjectForm, cx: &mut Cx<State>, p: &Pal) -> 
             .label("Name")
             .placeholder("Mathematics", p.muted)
             .single_line()
-            .on_edit(|s: &mut State| &mut s.sform.as_mut().expect("form while the sheet is open").name),
+            .on_edit(|s: &mut State| edit!(s, sform, name)),
         false,
         p,
     ));
@@ -182,7 +182,7 @@ pub(crate) fn sheet(s: &State, f: &SubjectForm, cx: &mut Cx<State>, p: &Pal) -> 
             .label("Course code")
             .placeholder("Optional, e.g. CS101", p.muted)
             .single_line()
-            .on_edit(|s: &mut State| &mut s.sform.as_mut().expect("form while the sheet is open").code),
+            .on_edit(|s: &mut State| edit!(s, sform, code)),
         false,
         p,
     );
@@ -192,7 +192,7 @@ pub(crate) fn sheet(s: &State, f: &SubjectForm, cx: &mut Cx<State>, p: &Pal) -> 
             .label("Teacher")
             .placeholder("Optional", p.muted)
             .single_line()
-            .on_edit(|s: &mut State| &mut s.sform.as_mut().expect("form while the sheet is open").teacher),
+            .on_edit(|s: &mut State| edit!(s, sform, teacher)),
         false,
         p,
     );
@@ -203,7 +203,7 @@ pub(crate) fn sheet(s: &State, f: &SubjectForm, cx: &mut Cx<State>, p: &Pal) -> 
             .placeholder("75", p.muted)
             .single_line()
             .input_mode(rune::InputMode::Numeric)
-            .on_edit(|s: &mut State| &mut s.sform.as_mut().expect("form while the sheet is open").target_pct),
+            .on_edit(|s: &mut State| edit!(s, sform, target_pct)),
         false,
         p,
     );
