@@ -405,6 +405,7 @@ pub(crate) fn screen(s: &State, p: &Pal) -> El {
         .child(appearance)
         .child(crate::semesters::card(s, p))
         .child(backup)
+        .child(crate::sync_ui::card(s, p))
         .child(card)
         .child(system)
         .child(background)

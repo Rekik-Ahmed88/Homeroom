@@ -8,6 +8,9 @@
         android:minSdkVersion="26"
         android:targetSdkVersion="35" />
 
+    <!-- LAN sync: plain TCP sockets to the other device. Targeting API 35 (< 37) the system grants
+         local-network access implicitly to an app with INTERNET; targeting 37 needs ACCESS_LOCAL_NETWORK. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Android 13+: runtime permission for notifications (requested from Settings). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />

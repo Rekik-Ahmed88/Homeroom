@@ -30,6 +30,7 @@ mod homework;
 mod icons;
 mod icons_data;
 mod manage;
+mod merge;
 mod model;
 mod os;
 mod reminders;
@@ -37,6 +38,9 @@ mod semesters;
 mod settings;
 mod study;
 mod subjects;
+mod sync;
+mod sync_net;
+mod sync_ui;
 mod timetable;
 mod today;
 mod ui;
@@ -71,6 +75,7 @@ const HEADER_H: f32 = 52.0;
 const CLOCK_WAKE: WakeKey = WakeKey::new(1);
 const TOAST_WAKE: WakeKey = WakeKey::new(2);
 const PERM_WAKE: WakeKey = WakeKey::new(3);
+const SYNC_WAKE: WakeKey = WakeKey::new(4);
 const PERM_POLL_SECS: f64 = 60.0;
 
 /// Lets code on other threads (notification callbacks) change the app state.
@@ -170,6 +175,9 @@ pub(crate) struct State {
     att_subject: Option<String>,
     att_month: Date,
     att_picked: Date,
+
+    // LAN sync (see sync.rs)
+    sync: sync::Link,
 }
 
 /// Milliseconds since the epoch.
@@ -236,6 +244,7 @@ fn load(path: &std::path::Path) -> Option<Data> {
 
 impl State {
     fn new(data: Data, today: Date, path: Option<PathBuf>) -> State {
+        let sync = sync::Link::new(path.as_deref(), sync_net::PORT);
         State {
             data,
             today,
@@ -273,6 +282,7 @@ impl State {
             att_subject: None,
             att_month: today.first_of_month(),
             att_picked: today,
+            sync,
             sem_rename: None,
             sink: rune::TextEdit::new(""),
             sem_confirm_remove: false,
@@ -290,11 +300,17 @@ impl State {
         Stamp::now(self.seq)
     }
 
-    /// Writes the data after a change. Synchronous on the UI thread: the file is a few KB.
+    /// Writes the data after a local change, and (if paired) schedules it for the other device.
     fn persist(&mut self) {
         // Every modification bumps `rev`, as the web app's store does, so an export says when the
         // data last changed and a sync can prefer the newer copy.
         self.data.rev = self.data.rev.max(wall_ms());
+        self.sync_changed();
+        self.write_data();
+    }
+
+    /// Writes the data file. Synchronous on the UI thread: the file is a few KB.
+    fn write_data(&mut self) {
         let Some(path) = self.path.clone() else { return };
         let write = || -> std::io::Result<()> {
             if let Some(dir) = path.parent() {
@@ -354,6 +370,11 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     s.flush_outbox();
     let now = wall_ms();
     s.sync_background(now, zone_offset_ms(now));
+    let changed = changed | s.sync_drain();
+    match s.sync_poll(now) {
+        Some(due) => tx.wake_after_key(SYNC_WAKE, Duration::from_millis((due - now).max(1) as u64)),
+        None => tx.cancel_wake(SYNC_WAKE),
+    }
     tx.wake_after_key(CLOCK_WAKE, Duration::from_secs(30));
     if s.perm == Perm::Unknown {
         os::refresh_permission();

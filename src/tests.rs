@@ -2059,3 +2059,89 @@ fn a_class_with_an_impossible_weekday_from_a_backup_cannot_crash_the_sheet() {
     frames(&mut rt, 40);
     assert!(has(&rt, "psheet"), "the sheet opens instead of panicking");
 }
+
+/// A fresh State on the Settings tab whose sync endpoint listens on a free port (not 8787).
+fn sync_settings() -> State {
+    let mut state = State::new(model::sample(today()), today(), None);
+    state.sync = crate::sync::Link::new(None, 0);
+    state.tab = Tab::Settings;
+    state
+}
+
+fn wait_for(rt: &mut Runtime<State>, what: &str, done: impl Fn(&Runtime<State>) -> bool) {
+    wait_for_with(rt, None, what, done);
+}
+
+/// Like `wait_for`, and also runs the inbox of a second device (the other end of the pairing).
+fn wait_for_with(rt: &mut Runtime<State>, mut peer: Option<&mut State>, what: &str, done: impl Fn(&Runtime<State>) -> bool) {
+    for _ in 0..400 {
+        if let Some(p) = peer.as_deref_mut() {
+            p.sync_drain();
+        }
+        // The app's `AppHandle::update_if` marks the view stale after a worker thread changed the
+        // state; the headless runtime only re-runs the view after a handler, so press a switch
+        // twice (it ends where it started) to get the same effect.
+        if rt.state.sync_drain() {
+            tap(rt, "sync-auto");
+            tap(rt, "sync-auto");
+        }
+        rt.frame(1.0 / 60.0);
+        if done(rt) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("timed out waiting for {what}: host {:?}, error {:?}, starting {}", rt.state.sync.host, rt.state.sync.error, rt.state.sync.host_starting);
+}
+
+#[test]
+fn the_sync_card_starts_hosting_and_shows_the_code_to_type() {
+    let mut rt = rt_with(sync_settings());
+    assert!(has(&rt, "sync-card") && has(&rt, "sync-join"), "an unpaired device offers both ways");
+    assert!(!has(&rt, "sync-host-stop") && !has(&rt, "sync-now") && !has(&rt, "sync-unpair"));
+    tap(&mut rt, "sync-host");
+    wait_for(&mut rt, "the code", |rt| rt.state.sync.host.is_some());
+    assert!(has(&rt, "sync-code-text") && has(&rt, "sync-host-info"));
+    let code = rt.state.sync.host.as_ref().unwrap().code.clone();
+    assert_eq!(code.len(), 9);
+    assert!(has(&rt, "sync-host-stop") && !has(&rt, "sync-host"));
+    assert!(rt.state.sync.cfg.hosting);
+    tap(&mut rt, "sync-host-stop");
+    assert!(!has(&rt, "sync-host-info") && has(&rt, "sync-host"));
+    assert!(!rt.state.sync.cfg.hosting);
+}
+
+#[test]
+fn typing_nothing_into_the_join_form_explains_what_is_missing() {
+    let mut rt = rt_with(sync_settings());
+    tap(&mut rt, "sync-pair");
+    assert!(has(&rt, "sync-error"));
+    assert_eq!(rt.state.sync.error.as_deref(), Some("Enter the address and the code shown on the other device"));
+}
+
+#[test]
+fn the_settings_card_follows_a_pairing_through_the_first_sync_question() {
+    let mut host = sync_settings();
+    host.sync_host_start();
+    let mut rt = rt_with(sync_settings());
+    // Pump the host by hand: it is a second State here.
+    while host.sync.host.is_none() {
+        host.sync_drain();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    rt.state.sync.addr_in = TextEdit::new(format!("127.0.0.1:{}", host.sync.host_port()));
+    rt.state.sync.code_in = TextEdit::new(host.sync.host.as_ref().unwrap().code.clone());
+    tap(&mut rt, "sync-pair");
+    wait_for_with(&mut rt, Some(&mut host), "the first-sync question", |rt| rt.state.sync.prompt.is_some());
+    scroll_into_view(&mut rt, "sync-keep-both");
+    assert!(has(&rt, "sync-keep-both") && has(&rt, "sync-keep-this") && has(&rt, "sync-keep-other"));
+    assert!(!has(&rt, "sync-join"), "paired: the join form is gone");
+    wait_for_with(&mut rt, Some(&mut host), "the other device's counts", |rt| rt.state.sync.prompt.as_ref().is_some_and(|p| p.remote.is_some()));
+    tap(&mut rt, "sync-keep-both");
+    assert!(!has(&rt, "sync-choice"));
+    assert!(has(&rt, "sync-now") && has(&rt, "sync-unpair"));
+    assert_eq!(rt.state.toast.as_deref(), Some("Paired — kept both"));
+    tap(&mut rt, "sync-unpair");
+    assert!(has(&rt, "sync-join") && !has(&rt, "sync-now"));
+    host.sync_host_stop();
+}

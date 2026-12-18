@@ -34,6 +34,14 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "c0afcc3f66b9b59cdaa91
 rune-notify = { git = "https://github.com/anomalyco/rune", rev = "c0afcc3f66b9b59cdaa91c6362d74f20266d15b7" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# LAN sync: X25519 key agreement + ChaCha20-Poly1305 AEAD (pure Rust), the OS random source, and the
+# device's LAN addresses to show on the host.
+x25519-dalek = { version = "2", default-features = false, features = ["static_secrets"] }
+chacha20poly1305 = "0.10"
+hkdf = "0.12"
+sha2 = "0.10"
+getrandom = "0.3"
+if-addrs = "0.13"
 
 # Desktop file dialogs for Export/Import (XDG portal / NSOpenPanel / IFileDialog). Android has its own
 # document picker built in, and this feature (desktop shell + D-Bus) stays off there.
