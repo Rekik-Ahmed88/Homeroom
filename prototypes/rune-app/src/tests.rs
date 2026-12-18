@@ -1554,3 +1554,274 @@ fn deleting_a_subject_takes_its_reminders_and_closed_app_alarms_with_it() {
     let due = reminders::due(&rt.state.data, &Seen::new(), today(), 7 * 60 + 40);
     assert!(!due.iter().any(|r| math_data.periods.iter().any(|x| x.id == r.item_id && x.subject_id == "sub-math")));
 }
+
+// ---------------------------------------------------------------- Today
+
+fn today_app() -> Runtime<State> {
+    let mut s = State::new(model::sample(today()), today(), None);
+    let d = today().to_string();
+    s.data.attendance.retain(|r| r.date != d);
+    let mut rt = rt_with(s);
+    tap(&mut rt, "nav-today");
+    rt
+}
+
+#[test]
+fn greeting_and_date_follow_the_web_app() {
+    assert_eq!(today::greeting(0), "Good morning");
+    assert_eq!(today::greeting(11 * 60 + 59), "Good morning");
+    assert_eq!(today::greeting(12 * 60), "Good afternoon");
+    assert_eq!(today::greeting(17 * 60 + 59), "Good afternoon");
+    assert_eq!(today::greeting(18 * 60), "Good evening");
+    assert_eq!(Date::parse("2026-12-18").unwrap().pretty(), "Friday 18 December");
+    assert_eq!(Date::parse("2027-03-01").unwrap().pretty(), "Monday 1 March");
+}
+
+#[test]
+fn the_summary_matches_the_attendance_and_homework_screens() {
+    let d = model::sample(today());
+    let sum = today::summary(&d, today());
+    let marks = d.attendance_in_scope();
+    assert_eq!(sum.percent, study::stats(marks.iter().copied(), None).percent);
+    let by_hand: u32 = d
+        .subjects_in_scope()
+        .iter()
+        .filter_map(|s| study::remaining_skips(&study::stats(marks.iter().copied(), Some(&s.id)), s.attendance_target))
+        .sum();
+    assert_eq!(sum.skips, Some(by_hand));
+    let open = model::sections(&d, model::Filter::Open, None, today());
+    assert_eq!(sum.overdue + sum.due_today, open.iter().filter(|(s, _)| *s != model::Section::Upcoming).map(|(_, v)| v.len()).sum::<usize>());
+    assert_eq!(sum.classes, 4, "Thursday has four classes in the sample");
+    assert_eq!(sum.below_target, 0);
+    // Nothing marked: a dash and no skip budget.
+    let mut none = d.clone();
+    none.attendance.clear();
+    let sum = today::summary(&none, today());
+    assert_eq!((sum.percent, sum.skips), (None, None));
+    // A subject under its own target is counted.
+    let mut low = d.clone();
+    for i in 0..4 {
+        low.attendance.push(model::AttendanceRecord {
+            id: format!("a{i}"),
+            subject_id: "sub-pe".into(),
+            date: today().add_days(-30 - i).to_string(),
+            status: model::AttendanceStatus::Absent,
+            note: String::new(),
+            extra: Default::default(),
+        });
+    }
+    assert_eq!(today::summary(&low, today()).below_target, 1);
+}
+
+#[test]
+fn the_lists_are_cut_to_four_homework_items_and_three_exams_in_the_web_order() {
+    let mut d = model::sample(today());
+    let due = today::homework_due_soon(&d, today());
+    assert!(due.len() <= today::HOMEWORK_SHOWN && due.iter().all(|h| !h.done));
+    let order: Vec<_> = due.iter().map(|h| h.due().unwrap()).collect();
+    assert!(order.windows(2).all(|w| w[0] <= w[1]), "overdue first, then soonest");
+    let mut extra = d.homework[0].clone();
+    for i in 0..6 {
+        extra.id = format!("x{i}");
+        extra.done = false;
+        d.homework.push(extra.clone());
+    }
+    assert_eq!(today::homework_due_soon(&d, today()).len(), 4);
+    let mut e = d.exams[0].clone();
+    for i in 0..5 {
+        e.id = format!("xe{i}");
+        e.score = None;
+        d.exams.push(e.clone());
+    }
+    assert_eq!(today::exams_coming_up(&d).len(), 3);
+    assert!(today::exams_coming_up(&d).iter().all(|e| e.score.is_none()));
+}
+
+#[test]
+fn today_only_sees_the_active_semester() {
+    let mut s = State::new(backup::parse(WEB_BACKUP).unwrap().data, today(), None);
+    s.data.active_semester_id = "sem-old".into();
+    let sum = today::summary(&s.data, today());
+    assert!(today::homework_due_soon(&s.data, today()).iter().all(|h| h.subject_id == "sub-art"));
+    assert!(today::exams_coming_up(&s.data).iter().all(|e| e.subject_id == "sub-art"));
+    assert_eq!((sum.percent, sum.skips), (None, None), "the old semester's only mark is excused, so it counts for nothing");
+    assert_eq!(s.data.subjects_in_scope().len(), 1);
+}
+
+#[test]
+fn the_app_opens_on_today_and_the_six_tabs_fit() {
+    let mut rt = today_app();
+    assert!(rt.state.tab == Tab::Today && has(&rt, "today-screen"));
+    for (key, tab) in [
+        ("nav-homework", Tab::Homework),
+        ("nav-timetable", Tab::Timetable),
+        ("nav-exams", Tab::Exams),
+        ("nav-attendance", Tab::Attendance),
+        ("nav-settings", Tab::Settings),
+        ("nav-today", Tab::Today),
+    ] {
+        tap(&mut rt, key);
+        assert!(rt.state.tab == tab);
+    }
+    // Every tab button is on screen, side by side.
+    let xs: Vec<f32> = ["nav-today", "nav-homework", "nav-timetable", "nav-exams", "nav-attendance", "nav-settings"]
+        .iter()
+        .map(|k| rt.find(k).unwrap().0)
+        .collect();
+    assert!(xs.windows(2).all(|w| w[0] < w[1]) && xs[5] < W as f32);
+    assert_eq!(State::default().tab, Tab::Today, "a real launch starts on Today");
+}
+
+#[test]
+fn marking_a_class_from_today_records_it_once_per_subject_and_day() {
+    let mut rt = today_app();
+    let classes: Vec<String> = today::classes_today(&rt.state.data, today()).iter().map(|p| p.id.clone()).collect();
+    assert_eq!(classes, ["p13", "p14", "p15", "p16"]);
+    assert!(has(&rt, "tm-sub-his-present") && has(&rt, "tm-sub-chem-late"));
+    tap(&mut rt, "tm-sub-his-late");
+    let rec = rt.state.data.record_for("sub-his", &today().to_string()).unwrap();
+    assert_eq!(rec.status, model::AttendanceStatus::Late);
+    assert_eq!(rt.state.toast.as_deref(), Some("Late recorded"));
+    // Changing the mark replaces it; there is still one record for the day.
+    tap(&mut rt, "tm-sub-his-absent");
+    let n = rt.state.data.attendance.iter().filter(|r| r.subject_id == "sub-his" && r.date == today().to_string()).count();
+    assert_eq!(n, 1);
+    assert_eq!(rt.state.data.record_for("sub-his", &today().to_string()).unwrap().status, model::AttendanceStatus::Absent);
+    // The attendance tab shows the same mark.
+    tap(&mut rt, "nav-attendance");
+    tap(&mut rt, "att-sub-his");
+    assert!(rt.state.att_picked == today());
+    assert!(rt.find("att-detail-subtitle").is_some());
+}
+
+#[test]
+fn a_subject_with_two_classes_in_a_day_gets_one_row_of_marks() {
+    let mut s = State::new(model::sample(today()), today(), None);
+    let mut second = s.data.periods.iter().find(|p| p.id == "p13").unwrap().clone();
+    (second.id, second.start, second.end) = ("p13b".into(), "15:00".into(), "16:00".into());
+    s.data.periods.push(second);
+    let classes = today::classes_today(&s.data, today());
+    assert_eq!(classes.len(), 5);
+    let firsts: Vec<_> = (0..classes.len()).filter(|&i| today::is_first_of_subject(&classes, i)).collect();
+    assert_eq!(firsts.len(), 4);
+    let mut rt = rt_with(s);
+    tap(&mut rt, "nav-today");
+    assert!(has(&rt, "tc-p13") && has(&rt, "tc-p13b"));
+}
+
+#[test]
+fn today_shows_the_marked_status_on_the_class_row() {
+    let mut rt = today_app();
+    tap(&mut rt, "tm-sub-chem-excused");
+    assert_eq!(rt.state.data.record_for("sub-chem", &today().to_string()).unwrap().status, model::AttendanceStatus::Excused);
+    assert!(rt.find("tc-p14").is_some());
+}
+
+#[test]
+fn a_class_opens_its_sheet_and_the_section_links_go_to_their_tabs() {
+    let mut rt = today_app();
+    tap(&mut rt, "tc-p14");
+    assert!(rt.state.period_sheet && rt.state.pform.as_ref().unwrap().target.as_deref() == Some("p14"));
+    esc(&mut rt);
+    assert!(!rt.state.period_sheet && rt.state.tab == Tab::Today);
+    tap(&mut rt, "link-timetable");
+    assert!(rt.state.tab == Tab::Timetable);
+    for (link, tab) in [("link-homework", Tab::Homework), ("link-exams", Tab::Exams)] {
+        tap(&mut rt, "nav-today");
+        scroll_to_end_of(&mut rt, "today-screen");
+        tap(&mut rt, link);
+        assert!(rt.state.tab == tab, "{link}");
+    }
+}
+
+#[test]
+fn homework_on_today_can_be_ticked_and_opened_and_exams_open_too() {
+    let mut rt = today_app();
+    let first = today::homework_due_soon(&rt.state.data, today())[0].id.clone();
+    scroll_to_end_of(&mut rt, "today-screen");
+    if has(&rt, &format!("check-{first}")) {
+        tap(&mut rt, &format!("check-{first}"));
+        assert!(rt.state.data.find(&first).unwrap().done);
+        assert!(!today::homework_due_soon(&rt.state.data, today()).iter().any(|h| h.id == first), "done items leave the list");
+    }
+    let exam = today::exams_coming_up(&rt.state.data).first().map(|e| e.id.clone());
+    if let Some(id) = exam {
+        scroll_to_end_of(&mut rt, "today-screen");
+        tap(&mut rt, &format!("open-{id}"));
+        assert!(rt.state.exam_sheet, "tapping an exam on Today opens its sheet");
+    }
+}
+
+#[test]
+fn the_sample_banner_can_be_dismissed_and_stays_dismissed() {
+    let dir = bg_dir("banner");
+    let path = dir.join("homework.json");
+    let mut s = State::new(model::sample(today()), today(), Some(path.clone()));
+    assert!(!s.data.settings.sample_banner_dismissed);
+    let mut rt = rt_with(std::mem::replace(&mut s, State::new(Data::default(), today(), None)));
+    tap(&mut rt, "nav-today");
+    assert!(has(&rt, "today-banner"));
+    tap(&mut rt, "banner-dismiss");
+    assert!(!has(&rt, "today-banner") && rt.state.data.settings.sample_banner_dismissed);
+    let saved = Data::from_json(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert!(saved.settings.sample_banner_dismissed, "persisted, so it doesn't come back");
+}
+
+#[test]
+fn the_red_banner_appears_for_a_subject_under_target_and_opens_attendance() {
+    let mut s = State::new(model::sample(today()), today(), None);
+    for i in 0..4 {
+        s.data.attendance.push(model::AttendanceRecord {
+            id: format!("low{i}"),
+            subject_id: "sub-pe".into(),
+            date: today().add_days(-40 - i).to_string(),
+            status: model::AttendanceStatus::Absent,
+            note: String::new(),
+            extra: Default::default(),
+        });
+    }
+    let mut rt = rt_with(s);
+    tap(&mut rt, "nav-today");
+    scroll_to_end_of(&mut rt, "today-screen");
+    tap(&mut rt, "today-below");
+    assert!(rt.state.tab == Tab::Attendance);
+    // And not when everything is fine.
+    let mut rt = today_app();
+    scroll_to_end_of(&mut rt, "today-screen");
+    assert!(!has(&rt, "today-below"));
+}
+
+#[test]
+fn a_free_day_and_an_empty_app_offer_the_right_first_step() {
+    // No classes today: add one for today's weekday.
+    let mut s = State::new(model::sample(today()), today(), None);
+    s.data.periods.retain(|p| p.day != 3);
+    let mut rt = rt_with(s);
+    tap(&mut rt, "nav-today");
+    assert!(has(&rt, "today-no-classes"));
+    tap(&mut rt, "today-add-class");
+    assert!(rt.state.period_sheet && rt.state.pform.as_ref().unwrap().day == 3);
+    // Nothing at all: a subject first, and homework from the empty block.
+    let mut s = State::new(model::sample(today()), today(), None);
+    s.data.start_fresh(model::Stamp::now(1));
+    let mut rt = rt_with(s);
+    tap(&mut rt, "nav-today");
+    tap(&mut rt, "today-add-class");
+    assert!(rt.state.subject_sheet && !rt.state.period_sheet);
+    esc(&mut rt);
+    scroll_to_end_of(&mut rt, "today-screen");
+    tap(&mut rt, "today-add-homework");
+    assert!(rt.state.sheet_open);
+}
+
+#[test]
+fn today_follows_the_clock_and_semester_switches() {
+    let mut rt = today_app();
+    rt.state.now_min = 19 * 60;
+    rt.state.data.settings.student_name = "Alex".into();
+    tap(&mut rt, "nav-settings");
+    tap(&mut rt, "sem-add");
+    tap(&mut rt, "nav-today");
+    assert!(has(&rt, "today-no-classes") && has(&rt, "today-greeting"));
+    assert_eq!(today::summary(&rt.state.data, today()).classes, 0, "the new semester is empty");
+}

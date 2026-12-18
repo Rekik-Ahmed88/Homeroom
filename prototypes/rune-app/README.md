@@ -1,9 +1,10 @@
-# Prototype: Homeroom screens in Rune (Homework, Timetable, Exams, Attendance, Reminders, Backup import/export, Subjects)
+# Prototype: Homeroom screens in Rune (Homework, Timetable, Exams, Attendance, Reminders, Backup import/export, Subjects, Today)
 
 Real screens of the web app rebuilt in Rune, in one app with a bottom bar, on the same pinned Rune
 rev as `../../spikes/rune`. One crate for desktop and Android. Android package id:
 **`com.homeroom.proto.rune`** (never `com.homeroom.app`).
 
+- **Today** (`src/today.rs`): `src/routes/index.tsx`. Headless-tested; phone run pending.
 - **Homework** (`src/homework.rs`): `src/routes/homework.tsx`, `homework-card.tsx`, `homework-form.tsx`.
   Phone-tested by the owner: "works flawlessly".
 - **Timetable** (`src/timetable.rs`): `src/routes/timetable.tsx`, `period-form.tsx`. Phone-tested by the owner: works.
@@ -173,6 +174,26 @@ shown in UTC, not local time; there is an Undo; no "start fresh" / "load sample"
 **Not modelled but preserved:** the profile name, theme and "sample banner dismissed" aren't shown or editable here
 (there is no theme switch yet), but they survive import → use → export.
 
+## Today
+
+Port of `src/routes/index.tsx`. The web app's home route; it is now the first tab and what the app opens on.
+
+| Web app | Prototype |
+|---|---|
+| Date ("Friday 18 December") and greeting by hour (morning < 12, afternoon < 18, else evening), with the profile name when set | ✅ `today::greeting`, `Date::pretty`; the name comes from an import (there is no field to type it in yet) |
+| "A sample week is loaded…" banner with a dismiss button, remembered | ✅ saved in the settings, so it stays gone and survives export/import |
+| Three stat cards: Attendance (ring, overall %, "N skips left" = sum of each subject's headroom against its own target, "At the limit", "No marks yet"), Due (overdue + due today, "N overdue"), Classes today ("On the board" / "Free day") | ✅ `today::summary`, checked in a test against the Attendance and Homework screens' own calculations |
+| Today's classes in time order, room and teacher, a status badge once marked; tap opens the class sheet | ✅ |
+| Present / Late / Absent / Excused pills under the first class of each subject, "Mark X" caption until marked, changeable | ✅ one mark per subject per day, the same record the Attendance screen edits |
+| Empty classes: "Weekend" (Sat/Sun) or "Nothing scheduled" with Add a class | ✅ with no subjects at all the button reads "Add a subject first" and opens the subject sheet |
+| Homework: overdue, then due today, then upcoming, first four, with the normal card (tick, open, bell); "Nothing due" empty state | ✅ same card as the Homework tab |
+| Red "Attendance below target in N subjects" link to Attendance | ✅ |
+| Exams: first three ungraded, same card | ✅ |
+| Section links (Timetable, All tasks, All exams) | ✅ |
+| Rise-in animations, settings gear in the header | ❌ no animations; Settings stays a tab, so the bar now has **six** tabs |
+
+![today](shots/today.png) ![today, dark](shots/today-dark.png) ![free day](shots/today-free-day.png)
+
 ## Subject and semester management
 
 Until now subjects only came from imports or the sample. Ported from the web app's `store.ts` and `subject-form.tsx`
@@ -200,7 +221,7 @@ Until now subjects only came from imports or the sample. Ported from the web app
 - Timers: Rune's `poll` hook with keyed wakes drives the now-line (every 30 s, and across midnight) and the
   snackbar (auto-dismiss after 3 s), so nothing polls while idle.
 
-Not in it: the Today tab, sync, app tour, list animations,
+Not in it: sync, app tour, list animations,
 TalkBack work, a configurable time for the closed-app homework/exam reminders.
 
 ## Layout of the code
@@ -210,7 +231,7 @@ TalkBack work, a configurable time for the closed-app homework/exam reminders.
   `src/backup_ui.rs`: the Settings cards, the import dialog and the file-picker calls.
 - `src/reminders.rs`: reminder rules and settings (pure, tested). `src/study.rs`: exam and attendance rules (pure, tested). `src/background.rs`: the closed-app plan (pure, tested).
 - `src/ui.rs`: palette and shared widgets (button, chip, badge, switch, subject select, steppers).
-- `src/manage.rs`: subject / semester operations (pure, tested). `src/subjects.rs`: the subject sheet. `src/semesters.rs`: the Semester card and the Reset card.
+- `src/today.rs`: the Today tab (its numbers are pure functions, tested). `src/manage.rs`: subject / semester operations (pure, tested). `src/subjects.rs`: the subject sheet. `src/semesters.rs`: the Semester card and the Reset card.
 - `src/homework.rs`, `src/timetable.rs`, `src/exams.rs`, `src/attendance.rs`, `src/settings.rs`: one screen each (view + its state methods); `settings.rs` also holds the reminder runner.
 - `src/os.rs`: the OS notification API behind a small interface (`rune-notify` in real builds, an in-memory fake in tests), plus the Android JNI glue.
 - `android/com/homeroom/proto/rune/`: `HomeroomActivity.kt` (registers with `rune-notify`, arms alarms when left, passes taps on) and `Background.kt` (the alarm scheduler, `ReminderReceiver`, `BootReceiver`); included by `rune.toml` `sources`.
@@ -221,7 +242,7 @@ TalkBack work, a configurable time for the closed-app homework/exam reminders.
 
 | | status |
 |---|---|
-| `cargo test --lib` | ✅ 115/115 (+1 ignored dump helper); for subjects and semesters: add with the web form's rules, edit from the list and from a subject's page, delete cascades with tombstones, "New subject…" from the homework / exam / class selects selects the new subject, Back closes one sheet at a time, empty states, semester add / rename / delete (last one stays), the two wipes and Undo, wipe tombstones survive an export, deleting a subject drops its reminders and closed-app alarms. Pure logic plus UI through the headless runtime: homework, timetable, exams, attendance incl. the Back gesture, reminders, the closed-app plan files, the five tabs, and for import: a real web backup round-trips field for field, every parse error message, replace/tombstone/`rev` rules, semester scoping incl. reminders, the web app's weekday and time convention, the confirm dialog (Cancel, Back, Replace, Undo), an export read back, a file from the previous build, an unreadable data file |
+| `cargo test --lib` | ✅ 129/129 (Today: greeting and date, the three stat cards against the Attendance and Homework screens' own numbers, the four-homework / three-exam cut, one row of marks per subject, marking from Today, banner dismiss persists, red banner, free-day and empty-app first steps, semester scoping). Earlier: 115/115 (+1 ignored dump helper); for subjects and semesters: add with the web form's rules, edit from the list and from a subject's page, delete cascades with tombstones, "New subject…" from the homework / exam / class selects selects the new subject, Back closes one sheet at a time, empty states, semester add / rename / delete (last one stays), the two wipes and Undo, wipe tombstones survive an export, deleting a subject drops its reminders and closed-app alarms. Pure logic plus UI through the headless runtime: homework, timetable, exams, attendance incl. the Back gesture, reminders, the closed-app plan files, the six tabs, and for import: a real web backup round-trips field for field, every parse error message, replace/tombstone/`rev` rules, semester scoping incl. reminders, the web app's weekday and time convention, the confirm dialog (Cancel, Back, Replace, Undo), an export read back, a file from the previous build, an unreadable data file |
 | The web app's own `parseBackup` on this build's exports | ✅ ran the real `src/lib/backup.ts` parser (imports stubbed) on three exports: a re-export of the web backup, the same after a Replace, and the prototype's sample. All accepted with the right counts |
 | Headless render (scenes incl. exams, exam-edit, attendance, attendance-detail, settings) | ✅ looked at; see `shots/` |
 | `rune android build --release --abi arm64-v8a` | ✅ APK built. Checked without a device: the three `Java_…` symbols are exported, `Background`/`ReminderReceiver`/`BootReceiver` are in the dex, the manifest lists both receivers and the alarm/boot permissions |
@@ -232,6 +253,7 @@ TalkBack work, a configurable time for the closed-app homework/exam reminders.
 | Exams, Attendance, closed-app reminders on a phone (owner, SM-S938B) | ✅ "all tests pass" on the new build: the Exams, Attendance (incl. Back inside a subject) and Closed-app reminders checklists, with the alarm → receiver → notification → tap path running on the device. Per-step details weren't reported |
 | Import / export on a phone (owner, SM-S938B) | ✅ all 13 checklist steps pass, including the Android document picker (open and save). I diffed the owner's two files (the web app's export, and the prototype's export after importing it): every collection and all settings are identical, including the web-only `installHintDismissed` setting that this build has no field for. Only `rev` and `tombstones` differ, as designed: `rev` moved forward, and 82 extra tombstones appeared for the prototype's own sample records that the Replace discarded (31 of the web's existing tombstones for ids the sample reuses, such as `sub-math` and `p1`, got the import time, which is what the web app's `applyBackup` does too) |
 | Subject management on a phone (owner, SM-S938B) | ✅ all 12 checklist steps pass. One nit: the chosen colour was only a faint tile behind the dot; it now has a dark ring and a tick (checked in the headless snapshots only) |
+| Today on a phone | ⏳ not yet: the "Try on the phone (Today)" checklist is for this build |
 | Real desktop window / desktop file dialogs | ❌ not run (no GPU/display or portal here) |
 
 ![timetable](shots/timetable.png) ![class](shots/class-edit.png) ![settings](shots/settings.png)
@@ -300,6 +322,19 @@ rune android build --release --abi arm64-v8a       # toolchain: ../../spikes/run
 launch with no file the app shows sample data (dates relative to today). Headless scenes replace the clock with
 the real one, so the now-line only shows when the real time is inside the grid's hours.
 
+## Try on the phone (Today)
+
+1. Open the app: it starts on **Today** (house icon, first in the bar). Six tabs now: do all the labels fit on your phone without touching or clipping? (On the web, Settings is a header gear instead; tell me if you'd rather have that.)
+2. Date and greeting match your clock and time of day. The three cards: attendance %, due (compare with Homework: overdue + due today), classes (compare with the Timetable column for today).
+3. Under each of today's classes there are Present / Late / Absent / Excused. Tap **Late** on one: a "Late recorded" line, the class row gets a "late" badge. Tap **Present** instead: the mark changes (not two marks). Open Attendance → that subject → today's date: same mark.
+4. Tap a class row: its edit sheet opens; Back closes it.
+5. Homework section: tick one (it leaves the list and the Due card drops), tap one to open its sheet, tap a bell. They match the Homework tab.
+6. Exams section (only if an exam is upcoming and ungraded): tapping opens the exam sheet.
+7. If the green sample banner is showing, dismiss it, close the app fully, reopen: still gone.
+8. Settings → Semester → Add: Today now shows 0 classes / nothing due and "Add a subject first". The button opens the subject sheet; add a subject, the button becomes "Add a class". Switch back with the chips.
+9. (If you can) mark a subject Absent a few times on Attendance until it drops under its target: a red "Attendance below target" bar appears on Today and opens Attendance.
+10. Reminders still work as before: with the app closed, tap a reminder notification (Settings → "When the app is closed" → test notification, or a real one): the app opens on the right tab (Homework / Timetable / Exams) with the item's sheet, even though it now starts on Today.
+
 ## Try on the phone (Subject management)
 
 Only in the prototype. If you want to keep your imported data, export it first (Settings → Backup → Export…).
@@ -344,7 +379,7 @@ testing: Replace overwrites that app's data (that is exactly what this prototype
 
 ## Try on the phone (Exams)
 
-1. Bottom bar → Exams (★): the five tabs fit (Homework, Timetable, Exams, Attendance, Settings). Header says
+1. Bottom bar → Exams (★): the tabs fit (Today, Homework, Timetable, Exams, Attendance, Settings). Header says
    "78% average · 2 graded"; Upcoming has Mechanics midterm and Moles quiz, Graded has the other two with 70% / 85%.
 2. Subject chips filter the list.
 3. Tap Mechanics midterm → sheet with its values. Enter a score of 45 (out of 60) → Save: it moves to Graded

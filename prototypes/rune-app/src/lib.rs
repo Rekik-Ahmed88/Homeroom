@@ -26,6 +26,7 @@ mod settings;
 pub mod study;
 mod subjects;
 mod timetable;
+pub mod today;
 mod ui;
 
 use std::path::PathBuf;
@@ -62,6 +63,7 @@ const TOAST_SECS: f64 = 3.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Tab {
+    Today,
     Homework,
     Timetable,
     Exams,
@@ -180,6 +182,8 @@ impl Default for State {
             .and_then(|t| serde_json::from_str(&t).ok())
             .unwrap_or_default();
         let mut s = State::new(data, today, path);
+        // The app opens on Today, like the web app's home route (scenes set their own tab).
+        s.tab = Tab::Today;
         s.now_min = now_min;
         s.seen = seen;
         s
@@ -369,6 +373,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let [top, right, bottom, left] = cx.safe_area();
 
     let content = match s.tab {
+        Tab::Today => today::screen(s, &p),
         Tab::Homework => homework::screen(s, &p),
         Tab::Timetable => timetable::screen(s, &p),
         Tab::Exams => exams::screen(s, &p),
@@ -382,28 +387,12 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .h(NAV_H + bottom)
         .pb(bottom)
         .fill(p.surface)
-        .child(nav_item("nav-homework", "Homework", "✎", s.tab == Tab::Homework, &p).on_press(|s: &mut State| {
-            s.toast = None;
-            s.tab = Tab::Homework;
-        }))
-        .child(nav_item("nav-timetable", "Timetable", "▦", s.tab == Tab::Timetable, &p).on_press(|s: &mut State| {
-            s.toast = None;
-            s.tab = Tab::Timetable;
-        }))
-        .child(nav_item("nav-exams", "Exams", "★", s.tab == Tab::Exams, &p).on_press(|s: &mut State| {
-            s.toast = None;
-            s.tab = Tab::Exams;
-        }))
-        .child(nav_item("nav-attendance", "Attendance", "✓", s.tab == Tab::Attendance, &p).on_press(|s: &mut State| {
-            s.toast = None;
-            s.tab = Tab::Attendance;
-        }))
-        .child(nav_item("nav-settings", "Settings", "⚙", s.tab == Tab::Settings, &p).on_press(|s: &mut State| {
-            s.toast = None;
-            s.tab = Tab::Settings;
-            s.danger_armed = None;
-            os::refresh_permission();
-        }));
+        .child(nav_item("nav-today", "Today", "⌂", s.tab == Tab::Today, &p).on_press(|s: &mut State| s.go(Tab::Today)))
+        .child(nav_item("nav-homework", "Homework", "✎", s.tab == Tab::Homework, &p).on_press(|s: &mut State| s.go(Tab::Homework)))
+        .child(nav_item("nav-timetable", "Timetable", "▦", s.tab == Tab::Timetable, &p).on_press(|s: &mut State| s.go(Tab::Timetable)))
+        .child(nav_item("nav-exams", "Exams", "★", s.tab == Tab::Exams, &p).on_press(|s: &mut State| s.go(Tab::Exams)))
+        .child(nav_item("nav-attendance", "Attendance", "✓", s.tab == Tab::Attendance, &p).on_press(|s: &mut State| s.go(Tab::Attendance)))
+        .child(nav_item("nav-settings", "Settings", "⚙", s.tab == Tab::Settings, &p).on_press(|s: &mut State| s.go(Tab::Settings)));
 
     let page = col()
         .key("page")
@@ -495,30 +484,82 @@ mod demo {
     }
 }
 
+/// Today (the real date: the app re-reads the clock) with nothing marked yet except Mathematics,
+/// and Physical Education pushed under its target so the red banner shows.
+fn today_scene(s: &mut State, now_min: u32) {
+    s.now_min = now_min;
+    s.data = model::sample(s.today);
+    let today = s.today.to_string();
+    s.data.attendance.retain(|r| r.date != today);
+    let now = s.stamp();
+    s.data.upsert_attendance("sub-math", s.today, model::AttendanceStatus::Present, now);
+    for i in 0..3 {
+        let now = s.stamp();
+        s.data.upsert_attendance("sub-pe", s.today.add_days(-7 * (i + 1)), model::AttendanceStatus::Absent, now);
+    }
+}
+
 pub fn start() {
     let app = App::new(AppSpec::<State> {
         scenes: &[
-            ("list", |s| s.dark_override = Some(false)),
-            ("list-dark", |s| s.dark_override = Some(true)),
+            ("list", |s| {
+                s.dark_override = Some(false);
+                s.tab = Tab::Homework;
+            }),
+            ("list-dark", |s| {
+                s.dark_override = Some(true);
+                s.tab = Tab::Homework;
+            }),
             ("done", |s| {
                 s.dark_override = Some(false);
+                s.tab = Tab::Homework;
                 s.filter = Filter::Done;
             }),
             ("new", |s| {
                 s.dark_override = Some(false);
+                s.tab = Tab::Homework;
                 s.open_sheet(None);
             }),
             ("edit", |s| {
                 s.dark_override = Some(false);
+                s.tab = Tab::Homework;
                 s.open_sheet(Some("h4".into()));
             }),
             ("edit-dark", |s| {
                 s.dark_override = Some(true);
+                s.tab = Tab::Homework;
                 s.open_sheet(Some("h4".into()));
             }),
             ("empty", |s| {
                 s.dark_override = Some(false);
+                s.tab = Tab::Homework;
                 s.data.homework.clear();
+            }),
+            ("today", |s| {
+                s.dark_override = Some(false);
+                s.tab = Tab::Today;
+                today_scene(s, 9 * 60 + 5);
+            }),
+            ("today-dark", |s| {
+                s.dark_override = Some(true);
+                s.tab = Tab::Today;
+                today_scene(s, 19 * 60);
+                s.data.settings.sample_banner_dismissed = true;
+                s.data.settings.student_name = "Alex".into();
+            }),
+            ("today-free-day", |s| {
+                s.dark_override = Some(false);
+                s.tab = Tab::Today;
+                today_scene(s, 12 * 60);
+                s.data.periods.clear();
+                s.data.settings.sample_banner_dismissed = true;
+                s.toast = None;
+            }),
+            ("today-no-data", |s| {
+                s.dark_override = Some(false);
+                s.tab = Tab::Today;
+                let now = s.stamp();
+                s.data.start_fresh(now);
             }),
             ("timetable", |s| {
                 s.dark_override = Some(false);

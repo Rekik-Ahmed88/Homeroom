@@ -91,6 +91,17 @@ impl Date {
         format!("{}, {} {y}", self.weekday_name(), self.short())
     }
 
+    /// "Friday 18 December" (the web app's `formatPrettyDate`).
+    pub fn pretty(self) -> String {
+        const DAYS: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+        const FULL: [&str; 12] = [
+            "January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+            "November", "December",
+        ];
+        let (_, m, d) = self.ymd();
+        format!("{} {d} {}", DAYS[self.weekday()], FULL[(m - 1) as usize])
+    }
+
     /// The 1st of this date's month.
     pub fn first_of_month(self) -> Date {
         self.add_days(-i64::from(self.day_of_month() - 1))
