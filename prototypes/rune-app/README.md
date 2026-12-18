@@ -12,7 +12,7 @@ rev as `../../spikes/rune`. One crate for desktop and Android. Android package i
 - **Attendance** (`src/attendance.rs`, `src/study.rs`): `src/routes/attendance.tsx`, `attendance-mark.tsx`. Phone-tested by the owner: all checks pass.
 - **Closed-app reminders** (`src/background.rs`, `android/…/Background.kt`): no web equivalent (the web app only reminds while open). Phone-tested by the owner: all checks pass.
 - **Backup import / export and semesters** (`src/backup.rs`, `src/backup_ui.rs`): `src/lib/backup.ts`, `semesters.ts`, `settings/backup-section.tsx`, `semester-section.tsx`. Phone-tested by the owner: all checks pass, and the web export and the prototype's re-export carry identical data.
-- **Subject and semester management** (`src/manage.rs`, `src/subjects.rs`, `src/semesters.rs`): `src/store.ts` subject / semester actions, `subject-form.tsx`, `settings/semester-section.tsx`. Headless-tested; phone run pending.
+- **Subject and semester management** (`src/manage.rs`, `src/subjects.rs`, `src/semesters.rs`): `src/store.ts` subject / semester actions, `subject-form.tsx`, `settings/semester-section.tsx`. Phone-tested by the owner: all checks pass.
 
 ## Homework
 
@@ -231,7 +231,7 @@ TalkBack work, a configurable time for the closed-app homework/exam reminders.
 | Reminders, build 2 (owner, SM-S938B) | ✅ Permission dialog now appears; Allow → "On", Deny → "Blocked in system settings". Class reminder works (build 1's miss was the tester looking at Monday instead of the current day, not a bug). Closed-app delivery still not covered by design |
 | Exams, Attendance, closed-app reminders on a phone (owner, SM-S938B) | ✅ "all tests pass" on the new build: the Exams, Attendance (incl. Back inside a subject) and Closed-app reminders checklists, with the alarm → receiver → notification → tap path running on the device. Per-step details weren't reported |
 | Import / export on a phone (owner, SM-S938B) | ✅ all 13 checklist steps pass, including the Android document picker (open and save). I diffed the owner's two files (the web app's export, and the prototype's export after importing it): every collection and all settings are identical, including the web-only `installHintDismissed` setting that this build has no field for. Only `rev` and `tombstones` differ, as designed: `rev` moved forward, and 82 extra tombstones appeared for the prototype's own sample records that the Replace discarded (31 of the web's existing tombstones for ids the sample reuses, such as `sub-math` and `p1`, got the import time, which is what the web app's `applyBackup` does too) |
-| Subject management on a phone | ⏳ not yet: the "Try on the phone (Subject management)" checklist is for the next build |
+| Subject management on a phone (owner, SM-S938B) | ✅ all 12 checklist steps pass. One nit: the chosen colour was only a faint tile behind the dot; it now has a dark ring and a tick (checked in the headless snapshots only) |
 | Real desktop window / desktop file dialogs | ❌ not run (no GPU/display or portal here) |
 
 ![timetable](shots/timetable.png) ![class](shots/class-edit.png) ![settings](shots/settings.png)

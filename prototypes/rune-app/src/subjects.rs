@@ -219,8 +219,13 @@ pub(crate) fn sheet(_s: &State, f: &SubjectForm, cx: &mut Cx<State>, p: &Pal) ->
                 .size(44.0, 44.0)
                 .radius(12.0)
                 .center()
-                .fill(if on { p.surface } else { Color::TRANSPARENT })
-                .child(el().size(24.0, 24.0).radius(12.0).fill(subject_color(c, p.dark)))
+                .border(2.0, if on { p.fg } else { Color::TRANSPARENT })
+                .child({
+                    // The chosen colour gets a ring around its tile and a tick on the dot, so the
+                    // change can't be missed on a small screen.
+                    let dot = el().size(if on { 30.0 } else { 24.0 }, if on { 30.0 } else { 24.0 }).radius(15.0).center().fill(subject_color(c, p.dark));
+                    if on { dot.child(text("✓").font(label_style()).color(if p.dark { Color::srgb(0x14110d) } else { Color::srgb(0xffffff) })) } else { dot }
+                })
                 .on_press(move |s: &mut State| {
                     if let Some(f) = &mut s.sform {
                         f.color = c;
