@@ -23,11 +23,10 @@ rune-notify = { git = "https://github.com/anomalyco/rune", rev = "c0afcc3f66b9b5
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
-[features]
-# Desktop file dialogs for Export/Import (XDG portal / NSOpenPanel / IFileDialog): `cargo run --features
-# native-dialogs`. Off by default: Android has its own document picker built in, and with this on the
-# headless test runtime answers dialog requests itself instead of leaving them for the tests.
-native-dialogs = ["rune/native-file-dialog"]
+# Desktop file dialogs for Export/Import (XDG portal / NSOpenPanel / IFileDialog). Android has its own
+# document picker built in, and this feature (desktop shell + D-Bus) stays off there.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "c0afcc3f66b9b59cdaa91c6362d74f20266d15b7", features = ["native-file-dialog"] }
 
 [profile.dev]
 debug = "line-tables-only"

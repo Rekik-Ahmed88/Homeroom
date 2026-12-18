@@ -128,8 +128,10 @@ web app stores now round-trips through this app, and the web app's own parser ac
 
 **What changed in the model.** `Data` is now the web app's whole `AppData`: `semesters`, `activeSemesterId`, `rev`,
 every setting (`studentName`, `theme`, `sampleBannerDismissed` as well as the reminder ones), and each subject's
-`semesterId`. Anything this build doesn't know (a field a newer web app adds) is kept in an `extra` map on `Data`,
-`Settings` and every record and written back, so an export doesn't drop it. `src/backup.rs` is a port of
+`semesterId`. Any *field* this build doesn't know (one a newer web app adds) is kept in an `extra` map on `Data`,
+`Settings` and every record and written back, so an export doesn't drop it. (A new *value* of a known enum, such as a
+fourth priority or a ninth subject colour, isn't tolerated: that file is refused with "This backup has data Homeroom
+can't read" rather than imported with a guess.) `src/backup.rs` is a port of
 `parseBackup` / `serializeBackup` / `applyBackup`:
 
 - **Reading** checks the same things in the same order with the same messages as the web app (`That file isn't
@@ -159,9 +161,10 @@ After a replace, open sheets and filters that name old ids are closed.
 what makes Android work: Rune routes them to the system document picker (`ACTION_OPEN_DOCUMENT` /
 `ACTION_CREATE_DOCUMENT`) and reads/writes the chosen `content://` file through a file descriptor, so no storage
 permission is needed. On Android the open dialog has no file-type filter, because Android greys out files whose MIME
-type isn't the filter's and a backup saved by another app is often `application/octet-stream`. On desktop, native
-dialogs (XDG portal / NSOpenPanel / `IFileDialog`) are behind a cargo feature: `cargo run --features native-dialogs`.
-They are off by default because with the feature on Rune's headless test runtime answers dialog requests itself.
+type isn't the filter's and a backup saved by another app is often `application/octet-stream`. On desktop the
+native dialogs (XDG portal / NSOpenPanel / `IFileDialog`, Rune's `native-file-dialog` feature) are enabled by a
+target-specific dependency in `Cargo.toml`, so they are never built into the Android library (checked with `cargo tree`
+for `aarch64-linux-android`). Not run here: no display or portal in the sandbox, only the headless tests (which pass with the feature on).
 
 **Deviations from the web app:** Replace is a tap on a red button inside a dialog, not a hold; the backup's date is
 shown in UTC, not local time; there is an Undo; no "start fresh" / "load sample" (not in the prototype).
@@ -200,7 +203,7 @@ TalkBack work, a configurable time for the closed-app homework/exam reminders.
 
 | | status |
 |---|---|
-| `cargo test --lib` | ✅ 98/98 (+1 ignored dump helper). Pure logic plus UI through the headless runtime: homework, timetable, exams, attendance incl. the Back gesture, reminders, the closed-app plan files, the five tabs, and for import: a real web backup round-trips field for field, every parse error message, replace/tombstone/`rev` rules, semester scoping incl. reminders, the confirm dialog (Cancel, Back, Replace, Undo), an export read back, a file from the previous build, an unreadable data file |
+| `cargo test --lib` | ✅ 99/99 (+1 ignored dump helper). Pure logic plus UI through the headless runtime: homework, timetable, exams, attendance incl. the Back gesture, reminders, the closed-app plan files, the five tabs, and for import: a real web backup round-trips field for field, every parse error message, replace/tombstone/`rev` rules, semester scoping incl. reminders, the web app's weekday and time convention, the confirm dialog (Cancel, Back, Replace, Undo), an export read back, a file from the previous build, an unreadable data file |
 | The web app's own `parseBackup` on this build's exports | ✅ ran the real `src/lib/backup.ts` parser (imports stubbed) on three exports: a re-export of the web backup, the same after a Replace, and the prototype's sample. All accepted with the right counts |
 | Headless render (scenes incl. exams, exam-edit, attendance, attendance-detail, settings) | ✅ looked at; see `shots/` |
 | `rune android build --release --abi arm64-v8a` | ✅ APK built. Checked without a device: the three `Java_…` symbols are exported, `Background`/`ReminderReceiver`/`BootReceiver` are in the dex, the manifest lists both receivers and the alarm/boot permissions |
@@ -261,9 +264,6 @@ TalkBack work, a configurable time for the closed-app homework/exam reminders.
 - **Records whose subject has no semester are invisible**, as in the web app (the filter is "subject's semester is the
   active one"). Import keeps them, so they would still be in an export, just not shown. Not a regression, but a real
   port should probably repair or surface them.
-- **Rune's headless test runtime and `native-file-dialog`:** with the feature on, dialog requests are answered by the
-  (absent) native presenter instead of staying pending for `resolve_file_dialog_handle`, so tests only work with it off.
-  Hence the opt-in cargo feature rather than a target-specific default.
 - **Android's picker and file types:** passing a `json` filter would make Rune ask for `application/json` only, which
   can grey out a perfectly good backup. The Android open dialog is therefore unfiltered (checklist step 3 checks this).
 
@@ -274,7 +274,6 @@ cd prototypes/rune-app
 cargo run                                          # desktop window
 RUNE_DIRS_ROOT=/tmp/hr cargo run -- --scene timetable --snap /tmp/tt.png   # headless
 cargo test --lib
-cargo run --features native-dialogs                 # desktop: native Import/Export dialogs
 rune android build --release --abi arm64-v8a       # toolchain: ../../spikes/rune/README.md
 ```
 
@@ -301,7 +300,10 @@ testing: Replace overwrites that app's data (that is exactly what this prototype
 9. Undo import → your earlier prototype data is back (the sample, if you hadn't changed anything).
 10. Import… → pick something that isn't a backup (a photo, a PDF, any JSON file): a red message, nothing changes.
 11. Replace again, close the app fully, reopen: the data and the active semester are still there.
-12. Optional: turn reminders on after an import; Settings → "When the app is closed" should list only the active
+12. If **nothing happens** after you pick a file (no dialog, no red message), tell me: that would mean the picker's
+    answer never reached the app. (From reading Rune's source it should not: a pending dialog is cancelled only when the
+    window closes, not when the system picker covers the app.)
+13. Optional: turn reminders on after an import; Settings → "When the app is closed" should list only the active
     semester's classes and the homework/exams of it.
 
 ## Try on the phone (Exams)

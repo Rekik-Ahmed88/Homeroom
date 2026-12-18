@@ -1283,3 +1283,19 @@ fn dump_exports_for_the_web_parser() {
     std::fs::write(format!("{dir}/after-replace.json"), backup::export(&applied, 1_773_300_000_001)).unwrap();
     std::fs::write(format!("{dir}/prototype-sample.json"), backup::export(&model::sample(today()), 1_773_300_000_002)).unwrap();
 }
+
+#[test]
+fn the_web_apps_days_and_times_mean_the_same_here() {
+    // The web sample and this prototype's sample describe the same week; if `day` counted from a
+    // different weekday (or times were read differently) the imported timetable would differ.
+    let web = backup::parse(WEB_BACKUP).unwrap().data;
+    let own = model::sample(today());
+    for day in 0..5u8 {
+        let flat = |d: &Data| -> Vec<(String, String, String)> {
+            d.periods_for_day(day).iter().map(|p| (p.subject_id.clone(), p.start.clone(), p.end.clone())).collect()
+        };
+        assert_eq!(flat(&web), flat(&own), "day {day}");
+    }
+    assert_eq!(web.grid_bounds(), own.grid_bounds());
+    assert_eq!(web.visible_days(), own.visible_days());
+}
