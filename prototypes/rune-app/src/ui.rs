@@ -133,10 +133,10 @@ pub(crate) fn sheet_shell(
 ) -> El {
     // The scrim fades with the sheet: the further it is pulled down, the lighter it gets.
     let scrim = 0.45 * (1.0 - (dy / (win_h * 0.85)).clamp(0.0, 1.0));
-    let fade = Transition::opacity().springs(SpringPair::new(Spring::new(0.25, 0.0), Spring::new(0.2, 0.0)));
+    let fade = Transition::opacity().springs(SpringPair::new(Spring::new(0.32, 0.0), Spring::new(0.32, 0.0)));
     let slide = Transition::move_edge(Edge::Bottom)
         .fade_last(0.01)
-        .springs(SpringPair::new(Spring::new(0.32, 0.0), Spring::new(0.24, 0.0)));
+        .springs(SpringPair::new(Spring::new(0.32, 0.0), Spring::new(0.32, 0.0)));
     let panel = panel
         .claims_drag_axis(false)
         .on_drag(move |s: &mut State, d: &mut Drag, tx| match d.phase {
