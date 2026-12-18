@@ -82,7 +82,7 @@ impl Default for Cfg {
 pub(crate) struct Prompt {
     /// What the other device holds, once it answered `want`.
     pub remote: Option<Data>,
-    until: i64,
+    pub(crate) until: i64,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

@@ -4,7 +4,7 @@ How each screen of the old Tauri/React app (`com.homeroom.app` up to 0.1.1; its 
 
 Why Rune: it was the only candidate of Slint, NSH, Dioxus and Rune that gave one Rust code base with a GPU-drawn UI on Android and desktop, with working text input, rotation, a document picker and notifications on a real phone (Samsung SM-S938B, Android 17). Slint crashed at launch with the NDK available at the time, and Dioxus had no usable text input on Android. The code is pinned to one Rune revision (see `Cargo.toml`); Rune is pre-release, so bumping it is a deliberate step.
 
-Not ported: **LAN sync** (X25519 + ChaCha20; `src-tauri/src/sync.rs`, `src/lib/sync.ts`, `src/lib/merge.ts` at `09448bc`). The data model still carries the `rev` counters and tombstones the merge needs, and backups keep them.
+LAN sync is ported too (last section). The camera QR scan of the old app is not: the joining device types the address and code.
 
 ## Homework
 
@@ -212,7 +212,7 @@ Until now subjects only came from imports or the sample. Ported from the web app
 - Timers: Rune's `poll` hook with keyed wakes drives the now-line (every 30 s, and across midnight) and the
   snackbar (auto-dismiss after 3 s), so nothing polls while idle.
 
-Not in it: sync, the app tour, TalkBack testing, a configurable time for the closed-app homework/exam reminders.
+Not in it: the app tour, TalkBack testing, a configurable time for the closed-app homework/exam reminders.
 
 ## Layout of the code
 
@@ -225,6 +225,7 @@ Not in it: sync, the app tour, TalkBack testing, a configurable time for the clo
 - `src/homework.rs`, `src/timetable.rs`, `src/exams.rs`, `src/attendance.rs`, `src/settings.rs`: one screen each (view + its state methods); `settings.rs` also holds the reminder runner.
 - `src/os.rs`: the OS notification API behind a small interface (`rune-notify` in real builds, an in-memory fake in tests), plus the Android JNI glue.
 - `android/com/homeroom/app/`: `HomeroomActivity.kt` (registers with `rune-notify`, arms alarms when left, passes taps on) and `Background.kt` (the alarm scheduler, `ReminderReceiver`, `BootReceiver`); included by `rune.toml` `sources`.
+- `src/merge.rs`: the sync merge (pure, tested). `src/sync_net.rs`: the encrypted TCP transport (std threads, tested over loopback). `src/sync.rs`: pairing config, push / receive, the first-sync question (tested with two `State`s). `src/sync_ui.rs`: the Settings card.
 - `src/lib.rs`: app state, shell (bottom bar, snackbar, FAB), timers, scenes.
 - `src/tests.rs`: UI tests through Rune's headless `Runtime` (tap by key, run frames).
 
@@ -280,3 +281,15 @@ Not in it: sync, the app tour, TalkBack testing, a configurable time for the clo
 - Header: "Homeroom" (the month name on the Timetable) and a gear that opens Settings over the current tab; the gear again, or Back, returns. Five tabs in the web's order. The bar floats 12 pt above the bottom edge; screens pad their bottoms (`Pal::clear`) so the last item scrolls clear of it. Swiping along the bar changes tabs.
 - Icons are the web app's lucide icons (lucide-react 0.510.0, ISC licence), drawn from their SVG source (`src/icons_data.rs`) with Rune's `OwnedIcon`.
 - `animate-rise` is Rune's enter transition (fade + 10 pt up, spring 0.3 s, 30 ms stagger, 25 ms for list rows, six steps at most). Sheets slide up from the bottom and close the same way in reverse (0.32 s); a swipe down dismisses them (110 pt or a 700 pt/s flick, otherwise they spring back).
+
+## LAN sync
+
+Ported from `src-tauri/src/sync.rs`, `src/lib/sync.ts` and `src/lib/merge.ts` at `09448bc`. The wire format is the old one byte for byte (`HRM1` frames, HKDF salt/info, confirm strings, `push` / `seed` / `want` / `peek` envelopes), so the design that was proven on phones is unchanged; only the plumbing differs.
+
+- **Threads and state.** `Net` (`sync_net.rs`) knows nothing of the app: it reports `Event`s to a callback. `sync.rs` turns each into a closure queued in an inbox that the UI thread drains (`State::sync_drain`; the real app wakes it with `HANDLE.update_if`, tests call it themselves). All blocking calls (bind, dial, handshake, sending) run on worker threads; one sender thread keeps messages in order and quietly redials a dropped host (10 s cooldown).
+- **`rev` and echoes.** An edit goes through `persist()` (bumps `rev`, schedules a push 500 ms later). Data adopted from a peer goes through `write_data()` instead: it keeps the merged `rev` and is not pushed back. Otherwise the receiver would look newer than data it never wrote and win the next settings conflict. A push is answered only if the fingerprint of the merge differs from what the sender sent, which ends every exchange.
+- **Merge** (`merge.rs`): union by id, tombstones (kept 180 days) win, a record on both sides takes the side with the higher `rev` (a tie goes to the smaller canonical JSON, the same on both devices), records whose subject or semester is gone are dropped, the active semester falls back deterministically. `canon` relies on `serde_json`'s sorted map (a test pins it; `preserve_order` must stay off). Unknown fields (`extra`) are compared and travel.
+- **Views.** After a merge, a sheet is closed only if the record or subject it edits is gone; everything else the user has open stays.
+- **Android.** `INTERNET` is declared. With `targetSdk` 35 the system grants local-network access implicitly; targeting 37 would need `ACCESS_LOCAL_NETWORK` and a runtime request ([docs](https://developer.android.com/privacy-and-security/local-network-permission)). Hosting only works while the process lives (no foreground service).
+- **Differences from the old app.** No camera QR scan or QR display (type the address and code; a QR that opens the app through an intent filter would be the cheap way to add it back). Handshake frames are capped at 4 KB (the old cap was 32 MB before authentication). The host listens with a blocking `accept` and is woken to stop by a throwaway connection, instead of polling every 150 ms. Unpairing on the host drops its guests directly instead of restarting the listener.
+- **Not done.** No TCP keep-alive or heartbeat: a link that dies silently is noticed on the next push, which then redials.

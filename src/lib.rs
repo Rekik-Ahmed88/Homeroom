@@ -704,6 +704,34 @@ pub fn start() {
                 s.data = demo::two_semesters(s.today);
                 s.backup_msg = Some((true, "That isn't a Homeroom backup".into()));
             }),
+            ("sync-host", |s| {
+                s.dark_override = Some(false);
+                s.tab = Tab::Settings;
+                s.perm = Perm::NotAsked;
+                s.sync.host = Some(sync_net::HostInfo { code: "K7QM-3WTE".into(), addrs: vec!["192.168.1.24:8787".into()] });
+                s.sync.host_conns = 1;
+                s.sync.cfg.hosting = true;
+                s.sync.cfg.last_sync = Some(wall_ms());
+            }),
+            ("sync-choice-dark", |s| {
+                s.dark_override = Some(true);
+                s.tab = Tab::Settings;
+                s.perm = Perm::NotAsked;
+                let mut other = s.data.clone();
+                other.homework.truncate(2);
+                s.sync.cfg.guest = Some(sync::GuestLink { addr: "192.168.1.24:8787".into(), id: String::new(), key: String::new() });
+                s.sync.guest_up = true;
+                s.sync.prompt = Some(sync::Prompt { remote: Some(other), until: i64::MAX });
+            }),
+            ("sync-paired", |s| {
+                s.dark_override = Some(false);
+                s.tab = Tab::Settings;
+                s.perm = Perm::NotAsked;
+                s.sync.cfg.guest = Some(sync::GuestLink { addr: "192.168.1.24:8787".into(), id: String::new(), key: String::new() });
+                s.sync.guest_up = true;
+                s.sync.cfg.last_sync = Some(wall_ms());
+                s.sync.error = Some("Couldn't reach the other device".into());
+            }),
             ("subject-new", |s| {
                 s.dark_override = Some(false);
                 s.tab = Tab::Attendance;

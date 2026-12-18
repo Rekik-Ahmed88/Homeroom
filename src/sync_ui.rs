@@ -192,7 +192,7 @@ pub(crate) fn card(s: &State, p: &Pal) -> El {
     if l.paired() {
         c = c.child(row().w_full().child(button("sync-unpair".into(), "Unpair", false, p).on_press(|s: &mut State| s.sync_unpair())));
     }
-    if l.cfg.guest.is_none() && l.prompt.is_none() {
+    if l.cfg.guest.is_none() && l.prompt.is_none() && l.host.is_none() {
         c = c.child(join_panel(s, p));
     }
     c
