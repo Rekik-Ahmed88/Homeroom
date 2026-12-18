@@ -37,6 +37,49 @@ pub struct Subject {
     pub id: String,
     pub name: String,
     pub color: SubjectColor,
+    /// Catalogue code shown on timetable blocks, e.g. "MATH-115". Empty = none.
+    #[serde(default)]
+    pub course_code: String,
+    #[serde(default)]
+    pub teacher: String,
+}
+
+/// One block on the weekly timetable. Times are `HH:MM` strings, as the web app stores them.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Period {
+    pub id: String,
+    pub subject_id: String,
+    /// 0 = Monday … 6 = Sunday.
+    pub day: u8,
+    pub start: String,
+    pub end: String,
+    #[serde(default)]
+    pub room: String,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct PeriodDraft {
+    pub subject_id: String,
+    pub day: u8,
+    /// Minutes since midnight.
+    pub start: u32,
+    pub end: u32,
+    pub room: String,
+}
+
+pub const DAY_LETTERS: [&str; 7] = ["M", "T", "W", "T", "F", "S", "S"];
+pub const DAY_FULL: [&str; 7] =
+    ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+
+/// `"09:30"` → 570. Anything unparseable counts as 0, like `parseMinutes` in the web app.
+pub fn parse_minutes(hhmm: &str) -> u32 {
+    let mut it = hhmm.split(':').map(|n| n.trim().parse::<u32>().unwrap_or(0));
+    it.next().unwrap_or(0) * 60 + it.next().unwrap_or(0)
+}
+
+pub fn fmt_minutes(m: u32) -> String {
+    format!("{:02}:{:02}", m / 60 % 24, m % 60)
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -87,6 +130,8 @@ pub struct Draft {
 pub struct Data {
     #[serde(default)]
     pub subjects: Vec<Subject>,
+    #[serde(default)]
+    pub periods: Vec<Period>,
     #[serde(default)]
     pub homework: Vec<Homework>,
     /// Deleted ids, so sync (later) can propagate removals.
@@ -147,6 +192,74 @@ impl Data {
         if self.homework.len() != before {
             self.tombstones.push(Tombstone { id: id.to_string(), at: now.unix_ms });
         }
+    }
+
+    pub fn add_period(&mut self, d: PeriodDraft, now: Stamp) -> String {
+        let id = now.new_id();
+        self.periods.push(Period {
+            id: id.clone(),
+            subject_id: d.subject_id,
+            day: d.day,
+            start: fmt_minutes(d.start),
+            end: fmt_minutes(d.end),
+            room: d.room,
+        });
+        id
+    }
+
+    pub fn update_period(&mut self, id: &str, d: PeriodDraft) {
+        if let Some(p) = self.periods.iter_mut().find(|p| p.id == id) {
+            p.subject_id = d.subject_id;
+            p.day = d.day;
+            p.start = fmt_minutes(d.start);
+            p.end = fmt_minutes(d.end);
+            p.room = d.room;
+        }
+    }
+
+    pub fn delete_period(&mut self, id: &str, now: Stamp) {
+        let before = self.periods.len();
+        self.periods.retain(|p| p.id != id);
+        if self.periods.len() != before {
+            self.tombstones.push(Tombstone { id: id.to_string(), at: now.unix_ms });
+        }
+    }
+
+    pub fn find_period(&self, id: &str) -> Option<&Period> {
+        self.periods.iter().find(|p| p.id == id)
+    }
+
+    /// The day's classes in time order.
+    pub fn periods_for_day(&self, day: u8) -> Vec<&Period> {
+        let mut v: Vec<&Period> = self.periods.iter().filter(|p| p.day == day).collect();
+        v.sort_by_key(|p| parse_minutes(&p.start));
+        v
+    }
+
+    /// 7 columns if any class falls on a weekend, else 5.
+    pub fn visible_days(&self) -> usize {
+        if self.periods.iter().any(|p| p.day >= 5) { 7 } else { 5 }
+    }
+
+    /// Whole-hour bounds of the classes (09:00–16:00 when there are none), as `gridBounds`.
+    pub fn grid_bounds(&self) -> (u32, u32) {
+        if self.periods.is_empty() {
+            return (9 * 60, 16 * 60);
+        }
+        let start = self.periods.iter().map(|p| parse_minutes(&p.start)).min().unwrap_or(0);
+        let end = self.periods.iter().map(|p| parse_minutes(&p.end)).max().unwrap_or(0);
+        let (start, end) = (start / 60 * 60, end.div_ceil(60) * 60);
+        (start, if end <= start { start + 60 } else { end })
+    }
+
+    /// Would `[start, end)` on `day` overlap another class (ignoring `ignore`)?
+    pub fn overlaps(&self, day: u8, start: u32, end: u32, ignore: Option<&str>) -> bool {
+        self.periods.iter().any(|p| {
+            Some(p.id.as_str()) != ignore
+                && p.day == day
+                && start < parse_minutes(&p.end)
+                && end > parse_minutes(&p.start)
+        })
     }
 
     pub fn to_json(&self) -> String {
@@ -281,7 +394,13 @@ pub fn sections<'a>(
 
 /// A few subjects and tasks around `today`, for a first launch.
 pub fn sample(today: Date) -> Data {
-    let s = |id: &str, name: &str, color| Subject { id: id.into(), name: name.into(), color };
+    let s = |id: &str, name: &str, code: &str, color, teacher: &str| Subject {
+        id: id.into(),
+        name: name.into(),
+        color,
+        course_code: code.into(),
+        teacher: teacher.into(),
+    };
     let hw = |id: &str, subj: &str, title: &str, notes: &str, offset: i64, p, done| Homework {
         id: id.into(),
         subject_id: subj.into(),
@@ -293,13 +412,44 @@ pub fn sample(today: Date) -> Data {
         created_at: String::new(),
         reminder_days_before: None,
     };
+    let pd = |id: &str, subj: &str, day: u8, start: &str, end: &str, room: &str| Period {
+        id: id.into(),
+        subject_id: subj.into(),
+        day,
+        start: start.into(),
+        end: end.into(),
+        room: room.into(),
+    };
     Data {
         subjects: vec![
-            s("sub-math", "Mathematics", SubjectColor::Slate),
-            s("sub-eng", "English", SubjectColor::Clay),
-            s("sub-phy", "Physics", SubjectColor::Sea),
-            s("sub-his", "History", SubjectColor::Wine),
-            s("sub-cs", "Computer Science", SubjectColor::Ink),
+            s("sub-math", "Mathematics", "MATH-115", SubjectColor::Slate, "Ms. Chen"),
+            s("sub-eng", "English", "ENG-102", SubjectColor::Clay, "Mr. Hale"),
+            s("sub-phy", "Physics", "PHY-201", SubjectColor::Sea, "Dr. Okonkwo"),
+            s("sub-his", "History", "HIS-110", SubjectColor::Wine, "Ms. Voss"),
+            s("sub-cs", "Computer Science", "CS-230", SubjectColor::Ink, "Mr. Patel"),
+            s("sub-chem", "Chemistry", "CHEM-120", SubjectColor::Olive, "Dr. Ruiz"),
+            s("sub-pe", "Physical Education", "", SubjectColor::Pine, "Coach Ellis"),
+        ],
+        periods: vec![
+            pd("p1", "sub-math", 0, "09:00", "10:00", "214"),
+            pd("p2", "sub-eng", 0, "10:15", "11:15", "108"),
+            pd("p3", "sub-phy", 0, "11:30", "12:30", "Lab 2"),
+            pd("p4", "sub-his", 0, "13:30", "14:30", "305"),
+            pd("p5", "sub-cs", 1, "09:00", "10:00", "Lab 4"),
+            pd("p6", "sub-math", 1, "10:15", "11:15", "214"),
+            pd("p7", "sub-chem", 1, "11:30", "12:30", "Lab 1"),
+            pd("p8", "sub-pe", 1, "13:30", "14:30", "Gym"),
+            pd("p9", "sub-eng", 2, "09:00", "10:00", "108"),
+            pd("p10", "sub-phy", 2, "10:15", "11:15", "Lab 2"),
+            pd("p11", "sub-math", 2, "11:30", "12:30", "214"),
+            pd("p12", "sub-cs", 2, "13:30", "14:30", "Lab 4"),
+            pd("p13", "sub-his", 3, "09:00", "10:00", "305"),
+            pd("p14", "sub-chem", 3, "10:15", "11:15", "Lab 1"),
+            pd("p15", "sub-eng", 3, "11:30", "12:30", "108"),
+            pd("p16", "sub-phy", 3, "13:30", "14:30", "Lab 2"),
+            pd("p17", "sub-math", 4, "09:00", "10:00", "214"),
+            pd("p18", "sub-cs", 4, "10:15", "11:15", "Lab 4"),
+            pd("p19", "sub-his", 4, "11:30", "12:30", "305"),
         ],
         homework: vec![
             hw("h1", "sub-math", "Chapter 4 exercises", "Odd-numbered problems, show the working.", -2, Priority::High, false),
@@ -414,5 +564,43 @@ mod tests {
         assert!(Data::from_backup("{}").is_err());
         assert!(Data::from_backup(&backup.replace("homeroom-backup", "nope")).is_err());
         assert!(Data::from_backup(&backup.replace("\"version\": 1", "\"version\": 2")).is_err());
+    }
+
+    #[test]
+    fn timetable_selectors_match_the_web_app() {
+        let d = sample(today());
+        assert_eq!(d.visible_days(), 5, "no weekend classes");
+        assert_eq!(d.grid_bounds(), (9 * 60, 15 * 60));
+        let mon: Vec<_> = d.periods_for_day(0).iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(mon, ["p1", "p2", "p3", "p4"]);
+        assert_eq!(parse_minutes("09:30"), 570);
+        assert_eq!(parse_minutes(""), 0);
+        assert_eq!(fmt_minutes(570), "09:30");
+        assert_eq!(Data::default().grid_bounds(), (540, 960));
+        // 09:00-10:00 and 10:15-11:15 on Monday.
+        assert!(d.overlaps(0, 9 * 60 + 30, 10 * 60 + 30, None), "straddles two classes");
+        assert!(!d.overlaps(0, 10 * 60, 10 * 60 + 15, None), "the gap between them is free");
+        assert!(!d.overlaps(0, 12 * 60 + 30, 13 * 60, None), "touching edges don't overlap");
+        assert!(!d.overlaps(0, 9 * 60, 10 * 60, Some("p1")), "ignores itself");
+        assert!(!d.overlaps(5, 9 * 60, 10 * 60, None), "other days are separate");
+        let mut weekend = d.clone();
+        weekend.add_period(
+            PeriodDraft { subject_id: "sub-pe".into(), day: 5, start: 600, end: 660, room: String::new() },
+            Stamp { unix_ms: 1, seq: 0 },
+        );
+        assert_eq!(weekend.visible_days(), 7);
+    }
+
+    #[test]
+    fn period_add_update_delete() {
+        let mut d = Data::default();
+        let draft = |start, end| PeriodDraft { subject_id: "s".into(), day: 2, start, end, room: "R1".into() };
+        let id = d.add_period(draft(540, 600), Stamp { unix_ms: 7, seq: 0 });
+        assert_eq!((d.periods[0].start.as_str(), d.periods[0].end.as_str()), ("09:00", "10:00"));
+        d.update_period(&id, draft(570, 630));
+        assert_eq!(d.find_period(&id).unwrap().start, "09:30");
+        d.delete_period(&id, Stamp { unix_ms: 9, seq: 1 });
+        assert!(d.periods.is_empty());
+        assert_eq!(d.tombstones[0].at, 9);
     }
 }

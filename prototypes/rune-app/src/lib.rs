@@ -1,0 +1,349 @@
+//! Homeroom prototype: the Homework and Timetable screens in Rune, in one app with a bottom bar.
+//!
+//! Mirrors `src/routes/homework.tsx` + `homework-form.tsx` and `src/routes/timetable.tsx` +
+//! `period-form.tsx` of the web app. Logic (dates, grouping, overlap checks, store operations,
+//! backup import) lives in [`model`] and [`date`] with no UI dependency; the screens are
+//! `homework.rs` and `timetable.rs`, shared palette and widgets are in `ui.rs`.
+//!
+//! Desktop: `cargo run`. Android: see README.md (`rune android build`).
+
+#![forbid(unsafe_code)]
+
+pub mod date;
+mod homework;
+pub mod model;
+mod timetable;
+mod ui;
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use rune::{App, AppSpec, Color, Cx, El, LocalTime, Tx, WakeKey, col, el, row, text};
+
+use date::Date;
+use homework::Form;
+use model::{Data, Filter, Stamp};
+use timetable::PeriodForm;
+use ui::*;
+
+// Static TTF instances cut from the app's variable WOFF2 (see ../../spikes/assets).
+const FIGTREE: &[u8] = include_bytes!("../../../spikes/assets/Figtree-Regular.ttf");
+const FIGTREE_SEMI: &[u8] = include_bytes!("../../../spikes/assets/Figtree-SemiBold.ttf");
+const FRAUNCES: &[u8] = include_bytes!("../../../spikes/assets/Fraunces-SemiBold.ttf");
+
+const APP_ID: &str = "com.homeroom.proto.rune";
+const NAV_H: f32 = 60.0;
+const CLOCK_WAKE: WakeKey = WakeKey::new(1);
+const TOAST_WAKE: WakeKey = WakeKey::new(2);
+const TOAST_SECS: f64 = 3.0;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Tab {
+    Homework,
+    Timetable,
+}
+
+// ---------------------------------------------------------------- state
+
+pub(crate) struct State {
+    data: Data,
+    /// Today and the minute of day on the user's wall clock; refreshed by `poll`.
+    today: Date,
+    now_min: u32,
+    /// Where the data is saved; `None` in tests and headless scenes.
+    path: Option<PathBuf>,
+    seq: u32,
+    dark_override: Option<bool>,
+    tab: Tab,
+    toast: Option<String>,
+    /// When the toast goes away (seconds on the app clock); set by `poll` once a toast appears.
+    toast_until: Option<f64>,
+
+    // Homework tab
+    filter: Filter,
+    subject_filter: Option<String>,
+    sheet_open: bool,
+    /// The draft, and which entry it belongs to (`None` = no draft; init on next open).
+    form: Option<Form>,
+
+    // Timetable tab
+    selected_day: u8,
+    period_sheet: bool,
+    pform: Option<PeriodForm>,
+}
+
+/// Today and the minute of day in the OS time zone (`localtime_r`, bionic on Android).
+fn local_now() -> (Date, u32) {
+    let ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    let t = LocalTime::at(ms);
+    (Date::from_ymd(t.year, t.month, t.day).unwrap_or_else(|| Date::from_unix_secs(ms / 1000)), t.hour * 60 + t.minute)
+}
+
+impl Default for State {
+    fn default() -> Self {
+        let (today, now_min) = local_now();
+        let path = rune::dirs::AppDirs::new(APP_ID).map(|d| d.data().join("homework.json"));
+        let data = path.as_deref().and_then(load).unwrap_or_else(|| model::sample(today));
+        let mut s = State::new(data, today, path);
+        s.now_min = now_min;
+        s
+    }
+}
+
+/// Own file first; else a `backup.json` (a web-app backup) next to it; else nothing (first launch).
+fn load(path: &std::path::Path) -> Option<Data> {
+    if let Ok(text) = std::fs::read_to_string(path) {
+        return Data::from_json(&text).ok();
+    }
+    let backup = std::fs::read_to_string(path.with_file_name("backup.json")).ok()?;
+    Data::from_backup(&backup).ok()
+}
+
+impl State {
+    fn new(data: Data, today: Date, path: Option<PathBuf>) -> State {
+        State {
+            data,
+            today,
+            now_min: 10 * 60,
+            path,
+            seq: 0,
+            dark_override: None,
+            tab: Tab::Homework,
+            toast: None,
+            toast_until: None,
+            filter: Filter::Open,
+            subject_filter: None,
+            sheet_open: false,
+            form: None,
+            selected_day: (today.weekday() as u8).min(4),
+            period_sheet: false,
+            pform: None,
+        }
+    }
+
+    fn stamp(&mut self) -> Stamp {
+        self.seq += 1;
+        Stamp::now(self.seq)
+    }
+
+    /// Writes the data after a change. Synchronous on the UI thread: the file is a few KB.
+    fn persist(&mut self) {
+        let Some(path) = self.path.clone() else { return };
+        let write = || -> std::io::Result<()> {
+            if let Some(dir) = path.parent() {
+                std::fs::create_dir_all(dir)?;
+            }
+            let tmp = path.with_extension("json.tmp");
+            std::fs::write(&tmp, self.data.to_json())?;
+            std::fs::rename(&tmp, &path)
+        };
+        if let Err(e) = write() {
+            self.toast = Some(format!("Couldn't save: {e}"));
+        }
+    }
+
+    /// One step of the timers: the wall clock (now-line, midnight rollover) and the toast's
+    /// lifetime. `clock` is seconds on the app clock. Returns whether the view must re-run.
+    fn tick(&mut self, clock: f64, now: (Date, u32)) -> bool {
+        let mut changed = false;
+        if (self.today, self.now_min) != now {
+            (self.today, self.now_min) = now;
+            changed = true;
+        }
+        match (self.toast.is_some(), self.toast_until) {
+            (true, None) => self.toast_until = Some(clock + TOAST_SECS),
+            (false, Some(_)) => self.toast_until = None,
+            (true, Some(t)) if clock >= t => {
+                self.toast = None;
+                self.toast_until = None;
+                changed = true;
+            }
+            _ => {}
+        }
+        changed
+    }
+
+    fn any_sheet_open(&self) -> bool {
+        self.sheet_open || self.period_sheet
+    }
+}
+
+/// Runs when a timer fires and after each handler: keeps the clock and the toast moving.
+fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
+    let changed = s.tick(clock, local_now());
+    tx.wake_after_key(CLOCK_WAKE, Duration::from_secs(30));
+    match s.toast_until {
+        Some(t) => tx.wake_at_key(TOAST_WAKE, t),
+        None => tx.cancel_wake(TOAST_WAKE),
+    }
+    changed
+}
+
+// ---------------------------------------------------------------- shell
+
+fn nav_item(key: &'static str, label: &'static str, glyph: &'static str, on: bool, p: &Pal) -> El {
+    col().key(key)
+        .role("tab")
+        .label(label)
+        .checked(on)
+        .focusable(true)
+        .grow(1.0)
+        .w(0.0)
+        .h_full()
+        .gap(2.0)
+        .center()
+        .child(text(glyph).font(medium(18.0)).color(if on { p.primary } else { p.muted }))
+        .child(text(label).font(label_style()).color(if on { p.fg } else { p.muted }))
+}
+
+fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let dark = s.dark_override.unwrap_or_else(|| cx.system_dark());
+    let p = pal(dark);
+    let [top, right, bottom, left] = cx.safe_area();
+
+    let content = match s.tab {
+        Tab::Homework => homework::screen(s, &p),
+        Tab::Timetable => timetable::screen(s, &p),
+    };
+
+    let nav = row()
+        .key("nav")
+        .w_full()
+        .h(NAV_H + bottom)
+        .pb(bottom)
+        .fill(p.surface)
+        .child(nav_item("nav-homework", "Homework", "✎", s.tab == Tab::Homework, &p).on_press(|s: &mut State| {
+            s.toast = None;
+            s.tab = Tab::Homework;
+        }))
+        .child(nav_item("nav-timetable", "Timetable", "▦", s.tab == Tab::Timetable, &p).on_press(|s: &mut State| {
+            s.toast = None;
+            s.tab = Tab::Timetable;
+        }));
+
+    let page = col()
+        .key("page")
+        .w_full()
+        .h_full()
+        .pt(top)
+        .pr(right)
+        .pl(left)
+        .fill(p.bg)
+        .child(content)
+        .child(nav);
+
+    let mut root = el().key("root").w_full().h_full().fill(p.bg).child(page);
+
+    // The class FAB floats over the grid, above the bar.
+    if s.tab == Tab::Timetable && !s.data.periods.is_empty() {
+        root = root.child(
+            el().key("tt-add")
+                .role("button")
+                .label("Add class")
+                .focusable(true)
+                .pin(None, None, Some(16.0 + right), Some(NAV_H + bottom + 16.0))
+                .size(56.0, 56.0)
+                .radius(16.0)
+                .center()
+                .fill(p.primary)
+                .child(text("+").font(medium(28.0)).color(p.primary_fg))
+                .on_press(|s: &mut State| s.open_period_sheet(None, s.selected_day)),
+        );
+    }
+    if s.sheet_open {
+        if let Some(f) = &s.form {
+            root = root.child(homework::sheet(s, f, cx, &p));
+        }
+    }
+    if s.period_sheet {
+        if let Some(f) = &s.pform {
+            root = root.child(timetable::sheet(s, f, cx, &p));
+        }
+    }
+    if let Some(msg) = &s.toast {
+        // Above the bar normally; above the keyboard/footer when a sheet is open.
+        let inset = if s.any_sheet_open() { bottom.max(cx.keyboard_inset()) + 88.0 } else { NAV_H + bottom };
+        root = root.child(
+            el().key("toast")
+                .role("status")
+                .label(msg.clone())
+                .pin(Some(16.0 + left), None, Some(16.0 + right), Some(12.0 + inset))
+                .h(48.0)
+                .px(16.0)
+                .radius(14.0)
+                .center_y()
+                .fill(p.fg)
+                .child(text(msg.clone()).font(medium(14.0)).color(p.bg))
+                .on_press(|s: &mut State| s.toast = None),
+        );
+    }
+    root
+}
+
+// ---------------------------------------------------------------- entry
+
+pub fn start() {
+    App::new(AppSpec::<State> {
+        scenes: &[
+            ("list", |s| s.dark_override = Some(false)),
+            ("list-dark", |s| s.dark_override = Some(true)),
+            ("done", |s| {
+                s.dark_override = Some(false);
+                s.filter = Filter::Done;
+            }),
+            ("new", |s| {
+                s.dark_override = Some(false);
+                s.open_sheet(None);
+            }),
+            ("edit", |s| {
+                s.dark_override = Some(false);
+                s.open_sheet(Some("h4".into()));
+            }),
+            ("edit-dark", |s| {
+                s.dark_override = Some(true);
+                s.open_sheet(Some("h4".into()));
+            }),
+            ("empty", |s| {
+                s.dark_override = Some(false);
+                s.data.homework.clear();
+            }),
+            ("timetable", |s| {
+                s.dark_override = Some(false);
+                s.tab = Tab::Timetable;
+            }),
+            ("timetable-dark", |s| {
+                s.dark_override = Some(true);
+                s.tab = Tab::Timetable;
+            }),
+            ("timetable-now", |s| {
+                s.dark_override = Some(false);
+                s.tab = Tab::Timetable;
+                s.now_min = 11 * 60 + 20;
+                s.today = Date::from_ymd(2026, 12, 17).expect("valid date");
+            }),
+            ("class-edit", |s| {
+                s.dark_override = Some(false);
+                s.tab = Tab::Timetable;
+                s.open_period_sheet(Some("p2".into()), 0);
+            }),
+            ("timetable-empty", |s| {
+                s.dark_override = Some(false);
+                s.tab = Tab::Timetable;
+                s.data.periods.clear();
+            }),
+        ],
+        fonts: &[FIGTREE, FIGTREE_SEMI, FRAUNCES],
+        families: ("Figtree", "Figtree"),
+        poll: Some(poll),
+        ..AppSpec::new("Homeroom (Rune prototype)", (420.0, 820.0), State::default, view)
+    })
+    .run();
+}
+
+rune::android_main!(start);
+
+#[cfg(test)]
+mod tests;

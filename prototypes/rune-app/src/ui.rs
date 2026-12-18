@@ -1,0 +1,223 @@
+//! Palette (matches src/styles.css) and small widgets shared by the screens.
+
+use rune::tok::TextStyle;
+use rune::{Color, El, Family, col, el, row, spacer, text};
+
+use crate::State;
+use crate::model::{Data, Priority, SubjectColor};
+
+// ---------------------------------------------------------------- palette (matches src/styles.css)
+
+pub(crate) struct Pal {
+    pub(crate) bg: Color,
+    pub(crate) surface: Color,
+    pub(crate) elevated: Color,
+    pub(crate) fg: Color,
+    pub(crate) muted: Color,
+    pub(crate) subtle: Color,
+    pub(crate) border: Color,
+    pub(crate) primary: Color,
+    pub(crate) primary_fg: Color,
+    pub(crate) danger: Color,
+    pub(crate) warn: Color,
+    pub(crate) dark: bool,
+}
+
+pub(crate) fn pal(dark: bool) -> Pal {
+    if dark {
+        Pal {
+            bg: Color::srgb(0x14110d),
+            surface: Color::srgb(0x1a1611),
+            elevated: Color::srgb(0x1e1a14),
+            fg: Color::srgb(0xece4d3),
+            muted: Color::srgb(0xada191),
+            subtle: Color::srgb(0x8a7f70),
+            border: Color::srgb(0x3a3325),
+            primary: Color::srgb(0x93b5a6),
+            primary_fg: Color::srgb(0x131c17),
+            danger: Color::srgb(0xcf8779),
+            warn: Color::srgb(0xd1a85c),
+            dark,
+        }
+    } else {
+        Pal {
+            bg: Color::srgb(0xf3efe6),
+            surface: Color::srgb(0xebe6da),
+            elevated: Color::srgb(0xfaf8f3),
+            fg: Color::srgb(0x1a1714),
+            muted: Color::srgb(0x6b645c),
+            subtle: Color::srgb(0x857d72),
+            border: Color::srgb(0xd9d1c3),
+            primary: Color::srgb(0x2c3d38),
+            primary_fg: Color::srgb(0xf3efe6),
+            danger: Color::srgb(0x8f3d32),
+            warn: Color::srgb(0x8a6420),
+            dark,
+        }
+    }
+}
+
+pub(crate) fn subject_color(c: SubjectColor, dark: bool) -> Color {
+    use SubjectColor::*;
+    let (l, d) = match c {
+        Pine => (0x3d5a45, 0x6da585),
+        Slate => (0x4a5a68, 0x8299ad),
+        Clay => (0x7a5347, 0xc08a78),
+        Ink => (0x3a3a48, 0xa2a8bd),
+        Olive => (0x5c5a38, 0xaaa66b),
+        Dusk => (0x4a4558, 0x9c90c2),
+        Sea => (0x3a5558, 0x71a8ab),
+        Wine => (0x6a3a44, 0xc2808d),
+    };
+    Color::srgb(if dark { d } else { l })
+}
+
+pub(crate) fn body() -> TextStyle {
+    TextStyle::new(15.0, 400.0)
+}
+pub(crate) fn small() -> TextStyle {
+    TextStyle::new(13.0, 400.0)
+}
+pub(crate) fn label_style() -> TextStyle {
+    TextStyle { family: Family::Named("Figtree SemiBold"), ..TextStyle::new(13.0, 400.0) }
+}
+pub(crate) fn medium(size: f32) -> TextStyle {
+    TextStyle { family: Family::Named("Figtree SemiBold"), ..TextStyle::new(size, 400.0) }
+}
+pub(crate) fn heading(size: f32) -> TextStyle {
+    TextStyle { family: Family::Named("Fraunces"), ..TextStyle::new(size, 400.0) }
+}
+
+// ---------------------------------------------------------------- small widgets
+
+pub(crate) fn button(key: String, caption: &str, filled: bool, p: &Pal) -> El {
+    el().key(key)
+        .role("button")
+        .label(caption.to_string())
+        .focusable(true)
+        .h(44.0)
+        .grow(1.0)
+        .radius(12.0)
+        .center()
+        .fill(if filled { p.primary } else { Color::TRANSPARENT })
+        .border(if filled { 0.0 } else { 1.0 }, p.border)
+        .child(text(caption.to_string()).font(label_style()).color(if filled { p.primary_fg } else { p.fg }))
+}
+
+pub(crate) fn chip(key: String, caption: &str, on: bool, p: &Pal) -> El {
+    el().key(key)
+        .role("button")
+        .label(caption.to_string())
+        .focusable(true)
+        .h(36.0)
+        .px(14.0)
+        .radius(18.0)
+        .center()
+        .fill(if on { p.primary } else { p.surface })
+        .child(text(caption.to_string()).font(small()).color(if on { p.primary_fg } else { p.fg }))
+}
+
+pub(crate) fn badge(caption: String, tone: Color) -> El {
+    el().px(8.0)
+        .h(22.0)
+        .radius(11.0)
+        .center()
+        .fill(tone.alpha(0.16))
+        .child(text(caption).font(TextStyle::new(12.0, 400.0)).color(tone))
+}
+
+pub(crate) fn field_label(s: &'static str, p: &Pal) -> El {
+    text(s).font(label_style()).color(p.muted)
+}
+
+/// A bordered box around a text input (the box owns the height; see the spike README).
+pub(crate) fn field_frame(input: El, tall: bool, p: &Pal) -> El {
+    let b = el().w_full().px(12.0).radius(12.0).fill(p.bg).border(1.0, p.border).focus_border(p.primary);
+    let b = if tall { b.min_h(110.0).py(10.0) } else { b.h(44.0).center_y() };
+    b.child(input.color(p.fg).w_full())
+}
+
+pub(crate) fn priority_tone(pr: Priority, p: &Pal) -> Color {
+    match pr {
+        Priority::Low => p.muted,
+        Priority::Medium => p.warn,
+        Priority::High => p.danger,
+    }
+}
+
+
+/// A select: a row showing the current subject that expands into an inline list of subjects.
+pub(crate) fn subject_select(
+    data: &Data,
+    selected: &str,
+    open: bool,
+    p: &Pal,
+    toggle: impl Fn(&mut State) + 'static,
+    pick: impl Fn(&mut State, &str) + Clone + 'static,
+) -> El {
+    let current = data.subject(selected);
+    let dot = |c: Option<SubjectColor>| match c {
+        Some(c) => el().size(8.0, 8.0).radius(4.0).fill(subject_color(c, p.dark)),
+        None => el().size(8.0, 8.0),
+    };
+    let mut c = col().gap(4.0).w_full().child(
+        row()
+            .key("subject")
+            .role("button")
+            .label("Subject")
+            .focusable(true)
+            .w_full()
+            .h(44.0)
+            .px(12.0)
+            .gap(8.0)
+            .center_y()
+            .radius(12.0)
+            .fill(p.bg)
+            .border(1.0, p.border)
+            .child(dot(current.map(|c| c.color)))
+            .child(text(current.map_or("No subjects yet", |c| c.name.as_str()).to_string()).font(body()).color(p.fg))
+            .child(spacer())
+            .child(text("▾").font(body()).color(p.muted))
+            .on_press(toggle),
+    );
+    if open {
+        for sub in &data.subjects {
+            let id = sub.id.clone();
+            let pick = pick.clone();
+            c = c.child(
+                row()
+                    .key(format!("subject-{}", sub.id))
+                    .role("button")
+                    .label(sub.name.clone())
+                    .focusable(true)
+                    .w_full()
+                    .h(40.0)
+                    .px(12.0)
+                    .gap(8.0)
+                    .center_y()
+                    .radius(8.0)
+                    .fill(if sub.id == selected { p.bg } else { Color::TRANSPARENT })
+                    .child(dot(Some(sub.color)))
+                    .child(text(sub.name.clone()).font(body()).color(p.fg))
+                    .on_press(move |s: &mut State| pick(s, &id)),
+            );
+        }
+    }
+    c
+}
+
+/// `‹ value ›`-style stepper button.
+pub(crate) fn step_button(key: String, caption: &str, label: &str, p: &Pal) -> El {
+    el().key(key)
+        .role("button")
+        .label(label.to_string())
+        .focusable(true)
+        .h(44.0)
+        .min_w(44.0)
+        .px(8.0)
+        .radius(12.0)
+        .center()
+        .fill(p.bg)
+        .border(1.0, p.border)
+        .child(text(caption.to_string()).font(medium(15.0)).color(p.fg))
+}

@@ -1,0 +1,466 @@
+use super::*;
+use crate::model::Priority;
+use rune::{Env, Runtime, TextEdit};
+
+const W: f32 = 360.0;
+const H: f32 = 800.0;
+
+fn today() -> Date {
+    Date::parse("2026-12-17").unwrap()
+}
+
+fn rt_with(state: State) -> Runtime<State> {
+    let mut rt = Runtime::new(state, view, (W, H), Env::new(false, 3.0));
+    rt.frame(0.0);
+    rt
+}
+
+fn app() -> Runtime<State> {
+    rt_with(State::new(model::sample(today()), today(), None))
+}
+
+fn tap(rt: &mut Runtime<State>, key: &str) {
+    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no element with key {key}"));
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    // Let transitions (a newly mounted row sliding in, a sheet entering) settle, as on a device.
+    for _ in 0..30 {
+        rt.frame(1.0 / 60.0);
+    }
+}
+
+fn scroll_sheet_to_end(rt: &mut Runtime<State>) {
+    let (sx, sy) = rt.find("sheet-scroll").expect("scroll area");
+    for _ in 0..8 {
+        rt.wheel(sx, sy, -400.0);
+        rt.frame(1.0 / 60.0);
+    }
+}
+
+fn has(rt: &Runtime<State>, key: &str) -> bool {
+    rt.find(key).is_some()
+}
+
+#[test]
+fn open_list_shows_open_items_only() {
+    let rt = app();
+    for id in ["h1", "h2", "h3", "h4", "h5"] {
+        assert!(has(&rt, &format!("card-{id}")), "{id} should be listed");
+    }
+    assert!(!has(&rt, "card-h6"), "done item hidden under Open");
+}
+
+#[test]
+fn tabs_filter_the_list() {
+    let mut rt = app();
+    tap(&mut rt, "tab-Done");
+    assert!(has(&rt, "card-h6") && !has(&rt, "card-h1"));
+    tap(&mut rt, "tab-All");
+    assert!(has(&rt, "card-h6") && has(&rt, "card-h1"));
+}
+
+#[test]
+fn subject_chip_filters_and_all_clears_it() {
+    let mut rt = app();
+    tap(&mut rt, "sub-sub-math");
+    assert!(has(&rt, "card-h1") && !has(&rt, "card-h2"));
+    tap(&mut rt, "sub-all");
+    assert!(has(&rt, "card-h2"));
+}
+
+#[test]
+fn checking_a_task_moves_it_to_done_and_is_undoable() {
+    let mut rt = app();
+    tap(&mut rt, "check-h2");
+    assert!(!has(&rt, "card-h2"), "checked item leaves the Open list");
+    assert_eq!(rt.state.data.open_count(), 4);
+    tap(&mut rt, "tab-Done");
+    tap(&mut rt, "check-h2");
+    assert_eq!(rt.state.data.open_count(), 5);
+}
+
+#[test]
+fn plus_opens_a_new_sheet_and_cancel_closes_it() {
+    let mut rt = app();
+    tap(&mut rt, "add");
+    assert!(rt.state.sheet_open && has(&rt, "sheet") && !has(&rt, "delete"), "new entries have no delete");
+    tap(&mut rt, "cancel");
+    assert!(!rt.state.sheet_open && !has(&rt, "sheet"));
+}
+
+#[test]
+fn saving_without_a_title_shows_an_error_and_keeps_the_sheet() {
+    let mut rt = app();
+    tap(&mut rt, "add");
+    tap(&mut rt, "save");
+    assert!(rt.state.sheet_open);
+    assert_eq!(rt.state.form.as_ref().unwrap().error, Some("Add a title"));
+    assert_eq!(rt.state.data.homework.len(), 6);
+}
+
+#[test]
+fn saving_a_new_entry_adds_it_first_and_defaults_to_today() {
+    let mut rt = app();
+    tap(&mut rt, "add");
+    rt.state.form.as_mut().unwrap().title = TextEdit::new("  Read chapter 5 ");
+    rt.state.form.as_mut().unwrap().reminder = TextEdit::new("99");
+    tap(&mut rt, "due-tomorrow");
+    tap(&mut rt, "prio-2");
+    tap(&mut rt, "save");
+    assert!(!rt.state.sheet_open && rt.state.form.is_none(), "saved: the draft is cleared");
+    let h = &rt.state.data.homework[0];
+    assert_eq!(h.title, "Read chapter 5", "trimmed");
+    assert_eq!(h.due_date, "2026-12-18");
+    assert_eq!(h.priority, Priority::High);
+    assert_eq!(h.reminder_days_before, Some(30), "clamped like the web form's max");
+    assert_eq!(h.subject_id, "sub-math", "first subject by default");
+    assert_eq!(rt.state.toast.as_deref(), Some("Homework added"));
+    assert!(has(&rt, &format!("card-{}", h.id)));
+}
+
+#[test]
+fn editing_loads_the_entry_and_saves_changes() {
+    let mut rt = app();
+    tap(&mut rt, "open-h3");
+    {
+        let f = rt.state.form.as_ref().unwrap();
+        assert_eq!(f.title.text, "Read acts 1–2 of Hamlet");
+        assert_eq!(f.due, today().add_days(1));
+        assert!(has(&rt, "delete"));
+    }
+    rt.state.form.as_mut().unwrap().title = TextEdit::new("Read acts 1–3");
+    tap(&mut rt, "due-next");
+    tap(&mut rt, "save");
+    let h = rt.state.data.find("h3").unwrap();
+    assert_eq!(h.title, "Read acts 1–3");
+    assert_eq!(h.due_date, "2026-12-19");
+    assert_eq!(rt.state.data.homework.len(), 6, "edit doesn't add");
+}
+
+#[test]
+fn delete_needs_a_second_press_and_leaves_a_tombstone() {
+    let mut rt = app();
+    tap(&mut rt, "open-h2");
+    scroll_sheet_to_end(&mut rt); // Delete sits at the bottom of the form, below the fold
+    tap(&mut rt, "delete");
+    assert!(rt.state.data.find("h2").is_some(), "first press only arms it");
+    tap(&mut rt, "delete");
+    assert!(rt.state.data.find("h2").is_none());
+    assert_eq!(rt.state.data.tombstones.len(), 1);
+    assert!(!rt.state.sheet_open);
+}
+
+#[test]
+fn dismissing_keeps_the_draft_for_the_same_entry_only() {
+    let mut rt = app();
+    tap(&mut rt, "add");
+    rt.state.form.as_mut().unwrap().title = TextEdit::new("half-typed");
+    // Back gesture / Escape.
+    rt.state.close_sheet();
+    rt.frame(1.0 / 60.0);
+    tap(&mut rt, "add");
+    assert_eq!(rt.state.form.as_ref().unwrap().title.text, "half-typed", "same target: draft kept");
+    rt.state.close_sheet();
+    rt.frame(1.0 / 60.0);
+    tap(&mut rt, "open-h1");
+    assert_eq!(rt.state.form.as_ref().unwrap().title.text, "Chapter 4 exercises", "other target: fresh form");
+}
+
+#[test]
+fn tapping_the_sheet_keeps_it_open_but_the_backdrop_closes_it() {
+    let mut rt = app();
+    tap(&mut rt, "add");
+    let ([sx, sy, sw, _], _) = rt.presented("sheet").expect("sheet laid out");
+    let (x, y) = (sx + sw / 2.0, sy + 28.0);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(1.0 / 60.0);
+    assert!(rt.state.sheet_open, "heading strip is not interactive");
+    rt.pointer_down(W / 2.0, 20.0);
+    rt.pointer_up(W / 2.0, 20.0);
+    rt.frame(1.0 / 60.0);
+    assert!(!rt.state.sheet_open);
+}
+
+#[test]
+fn subject_select_expands_and_picks() {
+    let mut rt = app();
+    tap(&mut rt, "add");
+    tap(&mut rt, "subject");
+    assert!(has(&rt, "subject-sub-phy"));
+    tap(&mut rt, "subject-sub-phy");
+    let f = rt.state.form.as_ref().unwrap();
+    assert_eq!(f.subject_id, "sub-phy");
+    assert!(!f.subject_open);
+}
+
+#[test]
+fn reminder_field_stays_above_the_keyboard() {
+    // Spec check #1 for the real form: scroll to the last field, focus it, raise a 300 pt keyboard.
+    let mut rt = app();
+    tap(&mut rt, "add");
+    scroll_sheet_to_end(&mut rt);
+    let (fx, fy) = rt.find("reminder").expect("reminder field");
+    rt.pointer_down(fx, fy);
+    rt.pointer_up(fx, fy);
+    rt.frame(1.0 / 60.0);
+    rt.set_keyboard_inset(300.0);
+    for _ in 0..60 {
+        rt.frame(1.0 / 60.0);
+    }
+    assert!(rt.has_focus());
+    let ([_x, y, _w, fh], _) = rt.presented("reminder").expect("laid out");
+    assert!(y + fh <= H - 300.0 + 0.5, "field bottom {} vs keyboard top {}", y + fh, H - 300.0);
+}
+
+#[test]
+fn changes_are_written_to_disk_and_reloaded() {
+    let dir = std::env::temp_dir().join(format!("homeroom-proto-{}", std::process::id()));
+    let path = dir.join("nested").join("homework.json");
+    let mut s = State::new(model::sample(today()), today(), Some(path.clone()));
+    s.toggle("h1");
+    s.delete_pressed(); // no form: no-op
+    assert!(path.exists(), "parent dirs are created");
+    let back = load(&path).expect("reads its own file");
+    assert!(back.find("h1").unwrap().done);
+    assert_eq!(back, s.data);
+    // A web-app backup next to a missing own file is imported once.
+    let dir2 = dir.join("fresh");
+    std::fs::create_dir_all(&dir2).unwrap();
+    std::fs::write(
+        dir2.join("backup.json"),
+        r#"{"format":"homeroom-backup","version":1,"data":{"subjects":[],"homework":[]}}"#,
+    )
+    .unwrap();
+    assert_eq!(load(&dir2.join("homework.json")).unwrap(), Data::default());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn empty_state_offers_add_on_the_open_tab() {
+    let mut s = State::new(Data::default(), today(), None);
+    let mut rt = rt_with(State::new(Data::default(), today(), None));
+    assert!(has(&rt, "empty-add"));
+    tap(&mut rt, "empty-add");
+    assert!(rt.state.sheet_open);
+    s.filter = Filter::Done;
+    let rt = rt_with(s);
+    assert!(!has(&rt, "empty-add"), "Done tab has no add button");
+}
+
+// ---------------------------------------------------------------- timetable
+
+fn timetable() -> Runtime<State> {
+    let mut rt = app();
+    tap(&mut rt, "nav-timetable");
+    rt
+}
+
+#[test]
+fn bottom_bar_switches_screens() {
+    let mut rt = app();
+    assert!(has(&rt, "homework-screen") && !has(&rt, "timetable-screen"));
+    tap(&mut rt, "nav-timetable");
+    assert!(has(&rt, "timetable-screen") && !has(&rt, "homework-screen"));
+    assert!(has(&rt, "tt-add"), "the class FAB shows on the timetable");
+    tap(&mut rt, "nav-homework");
+    assert!(has(&rt, "homework-screen") && !has(&rt, "tt-add"));
+}
+
+#[test]
+fn grid_shows_every_class_sized_by_its_duration() {
+    let rt = timetable();
+    for n in 1..=19 {
+        assert!(has(&rt, &format!("period-p{n}")), "p{n} should be on the grid");
+    }
+    let ([_, gy, _, gh], _) = rt.presented("tt-grid").expect("grid");
+    // Bounds are 09:00-15:00 padded by 30 min: a 7-hour = 420-minute day shown as 08:30-15:30.
+    let per_min = gh / 420.0;
+    let ([_, y1, _, h1], _) = rt.presented("period-p1").unwrap();
+    let ([_, y2, _, h2], _) = rt.presented("period-p2").unwrap();
+    assert!((h1 - 60.0 * per_min).abs() < 1.0, "p1 is 60 min: {h1} vs {}", 60.0 * per_min);
+    assert!((h2 - 60.0 * per_min).abs() < 1.0);
+    assert!((y1 - (gy + 30.0 * per_min)).abs() < 1.5, "p1 starts 30 min into the grid");
+    assert!((y2 - y1 - 75.0 * per_min).abs() < 1.5, "p2 starts 75 min after p1 (09:00 -> 10:15)");
+    // Days are side by side: Monday's block is left of Tuesday's.
+    let ([x_mon, ..], _) = rt.presented("period-p1").unwrap();
+    let ([x_tue, ..], _) = rt.presented("period-p5").unwrap();
+    assert!(x_tue > x_mon + 20.0);
+}
+
+#[test]
+fn today_column_has_the_now_line_only_inside_the_day() {
+    let mut s = State::new(model::sample(today()), today(), None);
+    s.tab = Tab::Timetable;
+    s.now_min = 11 * 60;
+    let rt = rt_with(s);
+    assert!(has(&rt, "now-line"));
+    // The line sits at 11:00 on the 08:30-15:30 axis.
+    let ([_, gy, _, gh], _) = rt.presented("tt-grid").unwrap();
+    let ([_, ny, _, nh], _) = rt.presented("now-row").expect("now row");
+    let expect = gy + gh * ((11.0 * 60.0 - 8.5 * 60.0) / 420.0);
+    assert!((ny + nh / 2.0 - expect).abs() < 5.0, "line centre {} vs 11:00 at {expect}", ny + nh / 2.0);
+    let mut s = State::new(model::sample(today()), today(), None);
+    s.tab = Tab::Timetable;
+    s.now_min = 22 * 60;
+    assert!(!has(&rt_with(s), "now-line"), "clock outside the padded day");
+    // 2026-12-19 is a Saturday: no weekend classes, so today's column isn't on screen.
+    let sat = Date::parse("2026-12-19").unwrap();
+    let mut s = State::new(model::sample(sat), sat, None);
+    s.tab = Tab::Timetable;
+    s.now_min = 11 * 60;
+    assert!(!has(&rt_with(s), "now-line"));
+}
+
+#[test]
+fn tapping_a_class_opens_it_for_editing() {
+    let mut rt = timetable();
+    tap(&mut rt, "period-p2");
+    assert!(rt.state.period_sheet && has(&rt, "psheet") && has(&rt, "pdelete"));
+    let f = rt.state.pform.as_ref().unwrap();
+    assert_eq!((f.subject_id.as_str(), f.day, f.start, f.end), ("sub-eng", 0, 10 * 60 + 15, 11 * 60 + 15));
+    assert_eq!(f.room.text, "108");
+}
+
+#[test]
+fn tapping_empty_space_or_a_day_header_adds_a_class_on_that_day() {
+    let mut rt = timetable();
+    // Friday afternoon: nothing scheduled after 12:30.
+    let (hx, _) = rt.find("day-4").unwrap();
+    let ([_, gy, _, gh], _) = rt.presented("tt-grid").unwrap();
+    let y = gy + gh * ((14.0 * 60.0 - 8.5 * 60.0) / 420.0);
+    rt.pointer_down(hx, y);
+    rt.pointer_up(hx, y);
+    for _ in 0..30 {
+        rt.frame(1.0 / 60.0);
+    }
+    assert!(rt.state.period_sheet, "tapping the empty gap opened the sheet");
+    {
+        let f = rt.state.pform.as_ref().unwrap();
+        assert_eq!((f.target.as_deref(), f.day), (None, 4));
+        assert!(!has(&rt, "pdelete"));
+    }
+    tap(&mut rt, "pcancel");
+    tap(&mut rt, "day-1");
+    assert_eq!(rt.state.pform.as_ref().unwrap().day, 1, "a different default day starts a fresh form");
+}
+
+#[test]
+fn fab_adds_on_the_selected_day() {
+    let mut rt = timetable();
+    tap(&mut rt, "tt-add");
+    assert_eq!(rt.state.pform.as_ref().unwrap().day, 3, "today is Thursday");
+}
+
+#[test]
+fn new_class_saves_and_appears_on_the_grid() {
+    let mut rt = timetable();
+    tap(&mut rt, "day-4");
+    tap(&mut rt, "pday-4");
+    // Friday 13:00-14:00: 09:00 + 4h, then end 10:00 + 4h.
+    for _ in 0..4 {
+        tap(&mut rt, "start-p60");
+        tap(&mut rt, "end-p60");
+    }
+    rt.state.pform.as_mut().unwrap().room = TextEdit::new("  Gym ");
+    tap(&mut rt, "psave");
+    assert!(!rt.state.period_sheet && rt.state.pform.is_none());
+    let new = rt.state.data.periods.last().unwrap().clone();
+    assert_eq!((new.day, new.start.as_str(), new.end.as_str(), new.room.as_str()), (4, "13:00", "14:00", "Gym"));
+    assert!(has(&rt, &format!("period-{}", new.id)));
+    assert_eq!(rt.state.toast.as_deref(), Some("Class added"));
+}
+
+#[test]
+fn bad_times_and_overlaps_are_rejected_with_a_message() {
+    let mut rt = timetable();
+    tap(&mut rt, "day-0");
+    // End before start.
+    tap(&mut rt, "end-m60");
+    tap(&mut rt, "end-m15");
+    tap(&mut rt, "psave");
+    assert_eq!(rt.state.pform.as_ref().unwrap().error, Some("End time must be after start"));
+    // Overlap: Monday 09:00-10:00 is taken by p1.
+    tap(&mut rt, "end-p60");
+    tap(&mut rt, "end-p15");
+    tap(&mut rt, "psave");
+    assert_eq!(rt.state.pform.as_ref().unwrap().error, Some("That slot overlaps another class"));
+    assert!(rt.state.period_sheet);
+    assert_eq!(rt.state.data.periods.len(), 19);
+    // Moving the slot to a free time clears it on save.
+    tap(&mut rt, "start-p60"); // 10:00
+    tap(&mut rt, "end-p60"); // 11:15 -> 11:15 collides with p2 (10:15-11:15)? start 10:00 < 11:15 and end > 10:15: still overlaps
+    tap(&mut rt, "psave");
+    assert_eq!(rt.state.pform.as_ref().unwrap().error, Some("That slot overlaps another class"));
+}
+
+#[test]
+fn editing_a_class_can_keep_its_own_slot_but_delete_needs_confirmation() {
+    let mut rt = timetable();
+    tap(&mut rt, "period-p1");
+    tap(&mut rt, "psave");
+    assert!(!rt.state.period_sheet, "saving an unchanged class doesn't clash with itself");
+    tap(&mut rt, "period-p1");
+    {
+        let (sx, sy) = rt.find("psheet-scroll").unwrap();
+        for _ in 0..8 {
+            rt.wheel(sx, sy, -400.0);
+            rt.frame(1.0 / 60.0);
+        }
+    }
+    tap(&mut rt, "pdelete");
+    assert!(rt.state.data.find_period("p1").is_some());
+    tap(&mut rt, "pdelete");
+    assert!(rt.state.data.find_period("p1").is_none());
+    assert_eq!(rt.state.data.tombstones.len(), 1);
+    assert!(!has(&rt, "period-p1"));
+}
+
+#[test]
+fn empty_timetable_offers_to_add_a_class() {
+    let mut s = State::new(model::sample(today()), today(), None);
+    s.data.periods.clear();
+    s.tab = Tab::Timetable;
+    let mut rt = rt_with(s);
+    assert!(has(&rt, "tt-empty") && !has(&rt, "tt-add"));
+    tap(&mut rt, "tt-empty-add");
+    assert!(rt.state.period_sheet);
+}
+
+#[test]
+fn the_clock_and_the_toast_are_driven_by_tick() {
+    let mut s = State::new(model::sample(today()), today(), None);
+    let noon = (today(), 12 * 60);
+    assert!(s.tick(0.0, noon), "a new minute changes the view");
+    assert_eq!(s.now_min, 720);
+    assert!(!s.tick(1.0, noon), "same minute, nothing to do");
+    // Midnight rolls the date over.
+    assert!(s.tick(2.0, (today().add_days(1), 0)));
+    assert_eq!(s.today, today().add_days(1));
+    // A toast gets a 3 s deadline when first seen, and is cleared at it.
+    s.toast = Some("hi".into());
+    assert!(!s.tick(10.0, (s.today, 0)));
+    assert_eq!(s.toast_until, Some(10.0 + TOAST_SECS));
+    assert!(!s.tick(12.9, (s.today, 0)) && s.toast.is_some());
+    assert!(s.tick(13.0, (s.today, 0)));
+    assert!(s.toast.is_none() && s.toast_until.is_none());
+    // Dismissing early drops the deadline.
+    s.toast = Some("again".into());
+    s.tick(20.0, (s.today, 0));
+    s.toast = None;
+    s.tick(21.0, (s.today, 0));
+    assert!(s.toast_until.is_none());
+}
+
+#[test]
+fn fab_and_toast_sit_at_the_bottom() {
+    let mut s = State::new(model::sample(today()), today(), None);
+    s.tab = Tab::Timetable;
+    s.toast = Some("Class added".into());
+    let rt = rt_with(s);
+    let ([fx, fy, fw, fh], _) = rt.presented("tt-add").expect("fab");
+    assert!(fx + fw > W - 40.0 && fy + fh < H - NAV_H && fy > H / 2.0, "bottom right, above the bar: {fx},{fy}");
+    let ([tx, ty, tw, th], _) = rt.presented("toast").expect("toast");
+    assert!(tx < 20.0 && tx + tw > W - 20.0, "spans the width");
+    assert!(ty + th <= H - NAV_H && ty > H / 2.0, "just above the bar: {ty}");
+}

@@ -1,0 +1,123 @@
+# Prototype: Homeroom screens in Rune (Homework + Timetable)
+
+Two real screens of the web app rebuilt in Rune, in one app with a bottom bar, on the same pinned Rune
+rev as `../../spikes/rune`. One crate for desktop and Android. Android package id:
+**`com.homeroom.proto.rune`** (never `com.homeroom.app`).
+
+- **Homework** (`src/homework.rs`): `src/routes/homework.tsx`, `homework-card.tsx`, `homework-form.tsx`.
+  Phone-tested by the owner: "works flawlessly".
+- **Timetable** (`src/timetable.rs`): `src/routes/timetable.tsx`, `period-form.tsx`. **Not yet phone-tested.**
+
+## Homework
+
+| Web app | Prototype |
+|---|---|
+| Header with "N open" and a + button | ✅ |
+| Open / All / Done tabs; subject filter | ✅ tabs; subject filter is a row of chips (not a `<select>`) |
+| Sections Overdue / Due today / Upcoming / Done, same sorting | ✅ `model::sections` (unit-tested) |
+| Card: checkbox, struck-through title, subject dot, due badge, notes clamped to 2 lines | ✅ |
+| `dueLabel` wording | ✅ `date::due_label`, tested |
+| Add / edit sheet: title, subject, due date, priority, notes, reminder days | ✅ the date field is ‹ › day steppers plus Today / Tomorrow / Next week (no month grid yet) |
+| Draft kept after an accidental dismiss | ✅ same rule as `HomeworkFormDrawer` |
+| Delete with a confirm step | ✅ tap, then "Confirm delete" |
+| Validation / snackbars | ✅ inline error under Title; a snackbar for added/updated/deleted |
+
+## Timetable
+
+| Web app | Prototype |
+|---|---|
+| Day letters with the week's dates; today highlighted | ✅ |
+| Weekly grid, hour gutter and lines, 30 min padding, 5 or 7 day columns | ✅ blocks are sized and placed by minutes (see below), tested against the time axis |
+| Class blocks: subject name, course code, room, subject colour (light/dark variants) | ✅ |
+| Live "now" line (only while today's column is shown and the clock is inside the day) | ✅ refreshed by a 30 s timer; follows the OS time zone |
+| Tap a class to edit; tap an empty slot or a day header to add on that day; floating + button | ✅ |
+| Class sheet: subject, day, start/end, room; overlap and end-before-start checks; delete with confirm; draft kept | ✅ times are −1h / −15 / +15 / +1h steppers (no time picker yet) |
+| Empty state ("Build your week") | ✅ |
+
+**How the grid is laid out.** No pixel maths and no measuring: each day is a column of flex children whose
+`grow` is the number of minutes they cover (gap, class, gap, class …) on a zero basis, so the day always fills
+the space it is given, as the web version's `top: n%` does. Hour lines, hour labels and the now-line are
+separate full-size layers built the same way. One catch found while testing: padding on a zero-basis flex item
+adds to its size and breaks the proportion, so block padding lives on an inner element.
+
+## Shared
+
+- Persistence: JSON file in the app's data dir (`rune::dirs`), written after every change.
+- Reads the web app's data: a `backup.json` (a `homeroom-backup` export) next to the data file is imported on
+  first launch; JSON is the web app's shape (camelCase), including `periods`, subject `courseCode`/`teacher`.
+- Light / dark follows the system. Time zone: today and the clock come from Rune's `LocalTime` (OS zone;
+  `localtime_r`, which on Android is bionic's), not UTC. **Unverified on a phone.**
+- Timers: Rune's `poll` hook with keyed wakes drives the now-line (every 30 s, and across midnight) and the
+  snackbar (auto-dismiss after 3 s), so nothing polls while idle.
+
+Not in it: the other screens (attendance, exams), semesters, "new subject…" from a sheet, reminder
+notifications (the field is stored, nothing fires), sync, app tour, list animations, TalkBack work.
+
+## Layout of the code
+
+- `src/date.rs`, `src/model.rs`: pure logic (dates, store operations, grouping, timetable selectors, overlap,
+  backup import, sample data). No UI dependency.
+- `src/ui.rs`: palette and shared widgets (button, chip, badge, subject select, steppers).
+- `src/homework.rs`, `src/timetable.rs`: one screen each (view + its state methods).
+- `src/lib.rs`: app state, shell (bottom bar, snackbar, FAB), timers, scenes.
+- `src/tests.rs`: UI tests through Rune's headless `Runtime` (tap by key, run frames).
+
+## Verification status (honest)
+
+| | status |
+|---|---|
+| `cargo test --lib` | ✅ 37/37 (9 pure-logic tests, the rest UI: homework flows, grid geometry, now-line position, overlap and time validation, FAB, toast placement, timers) |
+| Headless render (scenes: list, list-dark, done, new, edit, edit-dark, empty, timetable, timetable-dark, class-edit, timetable-empty) | ✅ looked at light + dark; see `shots/` |
+| `rune android build --release --abi arm64-v8a` | ✅ APK built, 45.9 MB |
+| Homework on a phone (owner, SM-S938B) | ✅ "works flawlessly, renders perfectly, very responsive" |
+| Timetable on a phone | ❌ not yet |
+| Real desktop window | ❌ not run (no GPU/display here) |
+
+![timetable](shots/timetable.png) ![class](shots/class-edit.png)
+
+## Things I noticed
+
+- **Snackbar position bug in the first APK (found now).** `El::pin` takes `(left, top, right, bottom)`; the
+  homework snackbar passed them in a different order, so on the phone it was probably at the top, not above the
+  bottom. The owner's "flawless" report didn't mention it; fixed in this build, with a test.
+- **Course names don't fit narrow columns.** "Mathematics (MATH-115)" in a ~60 pt column at 10.5 pt breaks
+  mid-word (`wrap_anywhere`, like the web's `break-words`). The web grid has the same pressure; a real port
+  should pick a smaller type size or drop the code on narrow screens.
+- **Delete sits below the fold** in the homework form on small windows (scroll to reach it).
+- **Newly mounted rows aren't tappable until their enter transition settles** (about half a second);
+  tests run frames after each tap.
+- **No `<select>`, no date or time picker** in Rune's kit: each is custom view code (here: an inline list,
+  day steppers, time steppers). A reusable set is the main extra work a migration would add.
+- **Time zone:** the previous UTC limitation is replaced by `LocalTime`, still to be confirmed on the phone
+  (check: the now-line matches the clock, and "Due today" flips at local midnight).
+- **Lists/grids aren't virtualized**, and saving writes the whole file on the UI thread: fine at this size.
+- **Round-tripping a real backup would be lossy**: exams, attendance and settings are ignored on read, so this
+  prototype writes its own file and never overwrites a backup.
+
+## Run it
+
+```bash
+cd prototypes/rune-app
+cargo run                                          # desktop window
+RUNE_DIRS_ROOT=/tmp/hr cargo run -- --scene timetable --snap /tmp/tt.png   # headless
+cargo test --lib
+rune android build --release --abi arm64-v8a       # toolchain: ../../spikes/rune/README.md
+```
+
+`RUNE_DIRS_ROOT=<dir>` moves the data file (`<dir>/data/com.homeroom.proto.rune/homework.json`). On a first
+launch with no file the app shows sample data (dates relative to today). Headless scenes replace the clock with
+the real one, so the now-line only shows when the real time is inside the grid's hours.
+
+## Try on the phone (Timetable)
+
+1. Bottom bar → Timetable: Mon–Fri week with this week's dates, today's date filled in; blocks in subject colours.
+2. During class hours (08:30–15:30 local) a red line + dot marks the time, on today's column row only; after
+   hours or on a weekend it's absent. It should match your clock.
+3. Tap a class → Edit class: values match the block. Change the end time (+15) → Save; the block grows.
+4. Tap an empty slot (e.g. Friday afternoon) → Add class on Friday; pick a subject, set times, room, Save.
+5. Try an overlapping time (Save should say "That slot overlaps another class") and end before start.
+6. Edit → scroll → Delete → Confirm delete. Back gesture with a sheet open closes it and keeps the draft.
+7. The floating + opens Add class on today's column (Thursday if today is Thursday; Friday if the weekend).
+8. Rotate to landscape and back; light/dark; kill and reopen: changes persisted.
+9. Also re-check the Homework snackbar (Added/Updated/Deleted) now sits just above the bottom bar and fades
+   after about 3 seconds.

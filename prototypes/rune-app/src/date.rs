@@ -1,8 +1,7 @@
 //! Calendar dates as plain `YYYY-MM-DD` values, matching what the web app stores (`isoDate()`).
 //!
-//! No time zones and no dependencies: a [`Date`] is a day number plus conversions. "Today" comes
-//! from the system clock in **UTC** (see `today_utc`); local-time today is an open item for the
-//! Android build (std has no zone database there).
+//! No time zones and no dependencies: a [`Date`] is a day number plus conversions. "Today" in the
+//! user's time zone is read in `lib.rs` through Rune's `LocalTime`.
 
 use std::fmt;
 
@@ -71,6 +70,15 @@ impl Date {
         WEEKDAYS[self.weekday()]
     }
 
+    /// The Monday of this date's week.
+    pub fn monday(self) -> Date {
+        self.add_days(-(self.weekday() as i64))
+    }
+
+    pub fn day_of_month(self) -> u32 {
+        self.ymd().2
+    }
+
     /// "17 Dec".
     pub fn short(self) -> String {
         let (_, m, d) = self.ymd();
@@ -102,15 +110,6 @@ fn days_in_month(y: i32, m: u32) -> u32 {
         _ if (y % 4 == 0 && y % 100 != 0) || y % 400 == 0 => 29,
         _ => 28,
     }
-}
-
-/// Today's date according to the system clock, in UTC.
-pub fn today_utc() -> Date {
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
-    Date::from_unix_secs(secs)
 }
 
 /// Same wording as `dueLabel` in `src/lib/dates.ts`.
@@ -163,5 +162,14 @@ mod tests {
         assert_eq!(l("2026-12-20"), "Due Sun");
         assert_eq!(l("2026-12-23"), "Due Wed");
         assert_eq!(l("2026-12-24"), "Due 24 Dec");
+    }
+
+    #[test]
+    fn week_helpers() {
+        let thu = Date::parse("2026-12-17").unwrap();
+        assert_eq!(thu.monday().to_string(), "2026-12-14");
+        assert_eq!(thu.monday().monday(), thu.monday());
+        assert_eq!(Date::parse("2026-12-20").unwrap().monday().to_string(), "2026-12-14", "Sunday belongs to the week before");
+        assert_eq!(thu.day_of_month(), 17);
     }
 }
