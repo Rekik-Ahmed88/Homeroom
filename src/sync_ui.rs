@@ -179,9 +179,20 @@ fn host_panel(s: &State, p: &Pal) -> El {
 /// Address and code of the host, typed on the device that joins.
 fn join_panel(s: &State, p: &Pal) -> El {
     let busy = s.sync.busy.is_some();
-    panel(p)
-        .key("sync-join")
-        .child(text("Pair with another device: enter the address and code shown in its Sync settings.").font(small()).color(p.muted).wrap())
+    let mut c = panel(p).key("sync-join").child(
+        text("Pair with another device: scan the QR code it shows, or enter the address and code from its Sync settings.")
+            .font(small())
+            .color(p.muted)
+            .wrap(),
+    );
+    // Only phones have the camera step (the desktop app has no camera access in Rune).
+    if cfg!(target_os = "android") {
+        c = c.child(row().w_full().child(button("sync-scan".into(), "Scan QR code", true, p).on_press(|s: &mut State| {
+            s.sync.error = None;
+            crate::scan::request();
+        })));
+    }
+    c
         .child(field_frame(
             text_input(&s.sync.addr_in, body())
                 .key("sync-addr")

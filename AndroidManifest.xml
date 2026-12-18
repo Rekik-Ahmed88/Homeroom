@@ -12,6 +12,10 @@
          local-network access implicitly to an app with INTERNET; targeting 37 needs ACCESS_LOCAL_NETWORK. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Sync: the in-app QR scanner. Optional: without a camera (or without the permission) the
+         address and code can be typed. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     <!-- Android 13+: runtime permission for notifications (requested from Settings). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Closed-app reminders: exact alarms (USE_EXACT_ALARM is granted at install on Android 13+; on 12

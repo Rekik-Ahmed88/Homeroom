@@ -34,6 +34,7 @@ mod merge;
 mod model;
 mod os;
 mod reminders;
+mod scan;
 mod semesters;
 mod settings;
 mod study;

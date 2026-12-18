@@ -50,7 +50,11 @@ qrcode = { version = "0.14", default-features = false }
 [target.'cfg(not(target_os = "android"))'.dependencies]
 rune = { git = "https://github.com/anomalyco/rune", rev = "c0afcc3f66b9b59cdaa91c6362d74f20266d15b7", default-features = false, features = ["native-file-dialog"] }
 
-# Reads the drawn QR code back in a test.
+# The in-app QR scanner (Android only; the desktop app has no camera step). Also reads the
+# drawn code back in tests.
+[target.'cfg(target_os = "android")'.dependencies]
+rqrr = "0.9"
+
 [dev-dependencies]
 rqrr = "0.9"
 
