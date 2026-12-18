@@ -100,6 +100,7 @@ name = "homeroom-proto-rune"
 version = "0.0.1"
 dependencies = [
  "rune",
+ "rune-notify",
  "serde",
  "serde_json",
 ]
@@ -412,6 +413,20 @@ dependencies = [
 name = "rune-motion"
 version = "0.1.0"
 source = "git+https://github.com/anomalyco/rune?rev=c0afcc3f66b9b59cdaa91c6362d74f20266d15b7#c0afcc3f66b9b59cdaa91c6362d74f20266d15b7"
+
+[[package]]
+name = "rune-notify"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=c0afcc3f66b9b59cdaa91c6362d74f20266d15b7#c0afcc3f66b9b59cdaa91c6362d74f20266d15b7"
+dependencies = [
+ "js-sys",
+ "rune-core",
+ "rune-dbus",
+ "rune-objc",
+ "rune-win32",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+]
 
 [[package]]
 name = "rune-objc"

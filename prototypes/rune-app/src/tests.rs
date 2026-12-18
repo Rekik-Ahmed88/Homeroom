@@ -430,6 +430,7 @@ fn empty_timetable_offers_to_add_a_class() {
 #[test]
 fn the_clock_and_the_toast_are_driven_by_tick() {
     let mut s = State::new(model::sample(today()), today(), None);
+    s.data.settings.reminders_enabled = false; // reminders have their own tests
     let noon = (today(), 12 * 60);
     assert!(s.tick(0.0, noon), "a new minute changes the view");
     assert_eq!(s.now_min, 720);
@@ -463,4 +464,175 @@ fn fab_and_toast_sit_at_the_bottom() {
     let ([tx, ty, tw, th], _) = rt.presented("toast").expect("toast");
     assert!(tx < 20.0 && tx + tw > W - 20.0, "spans the width");
     assert!(ty + th <= H - NAV_H && ty > H / 2.0, "just above the bar: {ty}");
+}
+
+// ---------------------------------------------------------------- reminders
+
+fn posted() -> Vec<reminders::Reminder> {
+    crate::os::POSTED.with(|p| p.borrow().clone())
+}
+
+fn clear_posted() {
+    crate::os::POSTED.with(|p| p.borrow_mut().clear());
+    crate::os::REQUESTS.with(|r| *r.borrow_mut() = 0);
+}
+
+fn requests() -> u32 {
+    crate::os::REQUESTS.with(|r| *r.borrow())
+}
+
+/// A state on Thursday 2026-12-17 with the sample data (reminders on: 15 min, 1 day).
+fn reminder_state() -> State {
+    clear_posted();
+    State::new(model::sample(today()), today(), None)
+}
+
+#[test]
+fn a_due_class_and_due_homework_reach_the_os_once() {
+    let mut s = reminder_state();
+    // 08:50: History starts at 09:00 (Thursday, p13). h2 is due today, h3 tomorrow (both have reminders on).
+    assert!(s.tick(0.0, (today(), 8 * 60 + 50)));
+    let bodies: Vec<_> = s.outbox.iter().map(|r| r.body.as_str()).collect();
+    assert_eq!(
+        bodies,
+        ["Class in 10 min: History (305)", "Homework due today: Lab write-up: pendulum", "Homework due in 1 day(s): Read acts 1–2 of Hamlet"]
+    );
+    assert_eq!(s.toast.as_deref(), Some("Class in 10 min: History (305) (+2 more)"));
+    assert_eq!(s.flush_outbox(), 3);
+    assert_eq!(posted().len(), 3);
+    assert_eq!(posted()[0].kind, reminders::Kind::Class);
+    assert!(s.outbox.is_empty());
+    // A minute later: nothing repeats.
+    s.toast = None;
+    s.tick(60.0, (today(), 8 * 60 + 51));
+    assert!(s.outbox.is_empty() && s.toast.is_none());
+}
+
+#[test]
+fn nothing_fires_while_reminders_are_off() {
+    let mut s = reminder_state();
+    s.data.settings.reminders_enabled = false;
+    s.tick(0.0, (today(), 8 * 60 + 50));
+    assert!(s.outbox.is_empty() && s.toast.is_none());
+}
+
+#[test]
+fn the_seen_list_survives_a_restart() {
+    clear_posted();
+    let dir = std::env::temp_dir().join(format!("homeroom-seen-{}", std::process::id()));
+    let path = dir.join("homework.json");
+    let mut s = State::new(model::sample(today()), today(), Some(path.clone()));
+    s.tick(0.0, (today(), 8 * 60 + 50));
+    assert_eq!(s.seen.len(), 3);
+    let text = std::fs::read_to_string(dir.join("reminders-seen.json")).expect("seen file written");
+    let back: reminders::Seen = serde_json::from_str(&text).unwrap();
+    assert_eq!(back, s.seen);
+    // A restarted app with the same file doesn't repeat them.
+    let mut again = State::new(model::sample(today()), today(), Some(path));
+    again.seen = back;
+    again.tick(0.0, (today(), 8 * 60 + 52));
+    assert!(again.outbox.is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn settings_tab_switch_and_steppers_change_the_rules() {
+    let mut rt = rt_with(reminder_state());
+    tap(&mut rt, "nav-settings");
+    assert!(has(&rt, "settings-screen") && has(&rt, "rem-master") && has(&rt, "rem-class-p"));
+    tap(&mut rt, "rem-class-p");
+    assert_eq!(rt.state.data.settings.class_reminder_minutes, Some(20));
+    for _ in 0..4 {
+        tap(&mut rt, "rem-class-m");
+    }
+    assert_eq!(rt.state.data.settings.class_reminder_minutes, Some(0));
+    tap(&mut rt, "rem-class-m");
+    assert_eq!(rt.state.data.settings.class_reminder_minutes, None, "below 0 = off");
+    tap(&mut rt, "rem-hw-p");
+    assert_eq!(rt.state.data.settings.homework_reminder_days, Some(2));
+    // Master off hides the steppers; on again restores defaults and re-checks.
+    tap(&mut rt, "rem-master");
+    assert!(!rt.state.data.settings.reminders_enabled && !has(&rt, "rem-class-p"));
+    tap(&mut rt, "rem-master");
+    assert!(rt.state.data.settings.reminders_enabled && rt.state.recheck);
+    assert_eq!(rt.state.data.settings.class_reminder_minutes, Some(15), "off categories come back at their default");
+}
+
+#[test]
+fn turning_reminders_on_asks_for_notification_permission_unless_it_has_it() {
+    let mut s = reminder_state();
+    s.data.settings.reminders_enabled = false;
+    s.perm = os::Perm::NotAsked;
+    let mut rt = rt_with(s);
+    tap(&mut rt, "nav-settings");
+    tap(&mut rt, "rem-master");
+    assert_eq!(requests(), 1);
+    assert!(rt.state.perm_pending);
+    // Already allowed: no prompt.
+    let mut s = reminder_state();
+    s.data.settings.reminders_enabled = false;
+    s.perm = os::Perm::Allowed;
+    let mut rt = rt_with(s);
+    tap(&mut rt, "nav-settings");
+    tap(&mut rt, "rem-master");
+    assert_eq!(requests(), 0);
+    // The explicit button asks too (when not yet allowed).
+    let mut s = reminder_state();
+    s.perm = os::Perm::NotAsked;
+    let mut rt = rt_with(s);
+    tap(&mut rt, "nav-settings");
+    tap(&mut rt, "rem-perm");
+    assert_eq!(requests(), 1);
+}
+
+#[test]
+fn test_notification_goes_through_the_same_path() {
+    let mut s = reminder_state();
+    s.perm = os::Perm::Allowed;
+    let mut rt = rt_with(s);
+    tap(&mut rt, "nav-settings");
+    tap(&mut rt, "rem-test");
+    assert_eq!(rt.state.toast.as_deref(), Some("Test notification sent"));
+    assert_eq!(rt.state.flush_outbox(), 1);
+    assert_eq!(posted()[0].kind, reminders::Kind::Test);
+    rt.state.perm = os::Perm::Denied;
+    rt.state.send_test_notification();
+    assert_eq!(rt.state.toast.as_deref(), Some("Notifications are blocked in system settings"));
+}
+
+#[test]
+fn the_bell_on_a_card_toggles_that_items_reminder() {
+    let mut rt = rt_with(reminder_state());
+    assert_eq!(rt.state.data.find("h2").unwrap().reminder_days_before, Some(1));
+    assert_eq!(rt.state.data.find("h4").unwrap().reminder_days_before, None);
+    tap(&mut rt, "bell-h4");
+    assert_eq!(rt.state.data.find("h4").unwrap().reminder_days_before, Some(1), "on = category default");
+    tap(&mut rt, "bell-h4");
+    assert_eq!(rt.state.data.find("h4").unwrap().reminder_days_before, None);
+    // Master off: the bell only explains.
+    rt.state.data.settings.reminders_enabled = false;
+    tap(&mut rt, "bell-h4");
+    assert_eq!(rt.state.data.find("h4").unwrap().reminder_days_before, None);
+    assert_eq!(rt.state.toast.as_deref(), Some("Reminders are off — turn them on in Settings"));
+}
+
+#[test]
+fn tapping_a_notification_opens_what_it_was_about() {
+    let mut s = reminder_state();
+    s.tab = Tab::Settings;
+    s.open_from_notification("homework", "h3");
+    assert!(s.tab == Tab::Homework && s.sheet_open);
+    assert_eq!(s.form.as_ref().unwrap().target.as_deref(), Some("h3"));
+    s.close_sheet();
+    s.open_from_notification("class", "p13");
+    assert!(s.tab == Tab::Timetable && s.period_sheet);
+    assert_eq!(s.pform.as_ref().unwrap().target.as_deref(), Some("p13"));
+    s.close_period_sheet();
+    s.open_from_notification("test", "test");
+    assert!(s.tab == Tab::Settings);
+    // Items that no longer exist, or unknown kinds, do nothing.
+    s.tab = Tab::Timetable;
+    s.open_from_notification("homework", "gone");
+    s.open_from_notification("what", "h1");
+    assert!(s.tab == Tab::Timetable && !s.sheet_open);
 }

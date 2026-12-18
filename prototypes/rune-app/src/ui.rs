@@ -221,3 +221,21 @@ pub(crate) fn step_button(key: String, caption: &str, label: &str, p: &Pal) -> E
         .border(1.0, p.border)
         .child(text(caption.to_string()).font(medium(15.0)).color(p.fg))
 }
+
+/// An on/off switch (50 x 28).
+pub(crate) fn switch(key: &'static str, name: &'static str, on: bool, p: &Pal) -> El {
+    let knob = el()
+        .size(22.0, 22.0)
+        .radius(11.0)
+        .fill(Color::WHITE)
+        .absolute(if on { 24.0 } else { 3.0 }, 3.0);
+    el().key(key)
+        .role("switch")
+        .label(name)
+        .checked(on)
+        .focusable(true)
+        .size(50.0, 28.0)
+        .radius(14.0)
+        .fill(if on { p.primary } else { p.border })
+        .child(knob)
+}

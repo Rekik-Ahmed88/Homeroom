@@ -18,6 +18,8 @@ path = "src/main.rs"
 [dependencies]
 # Rune is pre-release: pin a rev of `dev` (same rev as ../../spikes/rune).
 rune = { git = "https://github.com/anomalyco/rune", rev = "c0afcc3f66b9b59cdaa91c6362d74f20266d15b7" }
+# System notifications (Android NotificationManager, Linux D-Bus, ...); same repo and rev as `rune`.
+rune-notify = { git = "https://github.com/anomalyco/rune", rev = "c0afcc3f66b9b59cdaa91c6362d74f20266d15b7" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

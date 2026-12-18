@@ -2,9 +2,9 @@
 //! of `src/lib/store.ts` and `groupHomework` in `src/lib/selectors.ts`.
 //!
 //! The JSON shape is the web app's (camelCase), so a `homeroom-backup` file's `data` object
-//! deserializes straight into [`Data`]. Fields this prototype doesn't model (periods, exams,
-//! attendance, settings, semesters) are ignored on read, so **saving back into a real backup would
-//! drop them**: this prototype keeps its own file and never writes a backup.
+//! deserializes straight into [`Data`]. Fields this prototype doesn't model (exams, attendance,
+//! semesters, and every setting except the reminder ones) are ignored on read, so **saving back into
+//! a real backup would drop them**: this prototype keeps its own file and never writes a backup.
 
 use serde::{Deserialize, Serialize};
 
@@ -132,6 +132,8 @@ pub struct Data {
     pub subjects: Vec<Subject>,
     #[serde(default)]
     pub periods: Vec<Period>,
+    #[serde(default)]
+    pub settings: crate::reminders::Settings,
     #[serde(default)]
     pub homework: Vec<Homework>,
     /// Deleted ids, so sync (later) can propagate removals.
@@ -420,7 +422,7 @@ pub fn sample(today: Date) -> Data {
         end: end.into(),
         room: room.into(),
     };
-    Data {
+    let mut data = Data {
         subjects: vec![
             s("sub-math", "Mathematics", "MATH-115", SubjectColor::Slate, "Ms. Chen"),
             s("sub-eng", "English", "ENG-102", SubjectColor::Clay, "Mr. Hale"),
@@ -459,8 +461,16 @@ pub fn sample(today: Date) -> Data {
             hw("h5", "sub-cs", "Binary search tree worksheet", "", 9, Priority::Low, false),
             hw("h6", "sub-math", "Practice quiz 3", "", -5, Priority::Low, true),
         ],
+        settings: crate::reminders::Settings::on(),
         tombstones: vec![],
+    };
+    // Two tasks start with a reminder on, so a first launch has something to show.
+    for h in &mut data.homework {
+        if matches!(h.id.as_str(), "h2" | "h3") {
+            h.reminder_days_before = Some(1);
+        }
     }
+    data
 }
 
 #[cfg(test)]

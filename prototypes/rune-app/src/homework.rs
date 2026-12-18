@@ -182,6 +182,26 @@ pub(crate) fn card(h: &Homework, s: &State, p: &Pal) -> El {
         .focusable(true)
         .on_press(move |s: &mut State| s.open_sheet(Some(id.clone())));
 
+    let bell_on = s.data.settings.reminders_enabled && h.reminder_days_before.is_some();
+    let id = h.id.clone();
+    let bell = el()
+        .key(format!("bell-{}", h.id))
+        .role("button")
+        .label(if bell_on { "Reminders on" } else { "Reminders off" })
+        .checked(bell_on)
+        .focusable(true)
+        .size(44.0, 44.0)
+        .center()
+        .child(
+            el().size(28.0, 28.0)
+                .radius(14.0)
+                .center()
+                .fill(if bell_on { p.primary } else { Color::TRANSPARENT })
+                .border(if bell_on { 0.0 } else { 1.0 }, p.border)
+                .child(text("◷").font(medium(15.0)).color(if bell_on { p.primary_fg } else if s.data.settings.reminders_enabled { p.muted } else { p.subtle })),
+        )
+        .on_press(move |s: &mut State| s.toggle_item_reminder(&id));
+
     row()
         .key(format!("card-{}", h.id))
         .w_full()
@@ -193,6 +213,7 @@ pub(crate) fn card(h: &Homework, s: &State, p: &Pal) -> El {
         .border(1.0, p.border)
         .child(check)
         .child(details)
+        .child(bell)
 }
 
 pub(crate) fn list(s: &State, p: &Pal) -> El {

@@ -1,12 +1,13 @@
-# Prototype: Homeroom screens in Rune (Homework + Timetable)
+# Prototype: Homeroom screens in Rune (Homework, Timetable, Reminders)
 
-Two real screens of the web app rebuilt in Rune, in one app with a bottom bar, on the same pinned Rune
+Real screens of the web app rebuilt in Rune, in one app with a bottom bar, on the same pinned Rune
 rev as `../../spikes/rune`. One crate for desktop and Android. Android package id:
 **`com.homeroom.proto.rune`** (never `com.homeroom.app`).
 
 - **Homework** (`src/homework.rs`): `src/routes/homework.tsx`, `homework-card.tsx`, `homework-form.tsx`.
   Phone-tested by the owner: "works flawlessly".
 - **Timetable** (`src/timetable.rs`): `src/routes/timetable.tsx`, `period-form.tsx`. Phone-tested by the owner: works.
+- **Reminders** (`src/reminders.rs`, `src/settings.rs`, `src/os.rs`): `src/lib/reminders.ts`, `notify.ts`, `notification-settings.tsx`, `settings/reminders-section.tsx`. **Not yet phone-tested** (checklist at the bottom).
 
 ## Homework
 
@@ -40,6 +41,24 @@ the space it is given, as the web version's `top: n%` does. Hour lines, hour lab
 separate full-size layers built the same way. One catch found while testing: padding on a zero-basis flex item
 adds to its size and breaks the proportion, so block padding lives on an inner element.
 
+## Reminders
+
+| Web app | Prototype |
+|---|---|
+| `checkReminders` rules: classes N minutes before they start (once per class per day); homework due today or within its own days (once per due date per day); skips done, overdue, switched-off | ✅ `reminders::due`, same semantics, 9 unit tests incl. the minute-window edges |
+| Evaluated on launch and every minute while the app is open | ✅ every minute and on the first tick, driven by the app's `poll`; also re-run when a setting changes |
+| In-app toast + OS notification | ✅ toast, and a real Android `NotificationManager` notification through `rune-notify` |
+| "Seen" list so a restart doesn't repeat | ✅ `reminders-seen.json` next to the data file |
+| Settings: master switch (`enableAllReminders`), class minutes, homework days, enable system notifications | ✅ a Settings tab; the number fields are − / + steppers (below 0 = off). Exam days are stored but exams aren't in the prototype |
+| Per-item bell on homework cards | ✅ tap to turn the item's reminder on (category default) or off; dimmed when the master switch is off. The icon is a plain ◷ glyph, not the web's bell |
+| Notification permission (Android 13+) | ✅ asked when you turn reminders on, from the bell, or from "Enable"; status shown in Settings |
+| Tap a notification | ✅ opens the homework item or class it was about (also from a cold start) |
+| — | **Send a test** button in Settings: posts a notification through the same path, to check permission and delivery without waiting for a due item |
+
+**Foreground only, like the web app.** The web app's own text says "Reminders appear while the app is
+open" (a 60 s `setInterval`), and so does this prototype. A phone app that is closed or swiped away gets
+nothing. See "Closed-app delivery" below.
+
 ## Shared
 
 - Persistence: JSON file in the app's data dir (`rune::dirs`), written after every change.
@@ -50,15 +69,17 @@ adds to its size and breaks the proportion, so block padding lives on an inner e
 - Timers: Rune's `poll` hook with keyed wakes drives the now-line (every 30 s, and across midnight) and the
   snackbar (auto-dismiss after 3 s), so nothing polls while idle.
 
-Not in it: the other screens (attendance, exams), semesters, "new subject…" from a sheet, reminder
-notifications (the field is stored, nothing fires), sync, app tour, list animations, TalkBack work.
+Not in it: the other screens (attendance, exams), semesters, "new subject…" from a sheet, reminders for a
+closed app, sync, app tour, list animations, TalkBack work.
 
 ## Layout of the code
 
 - `src/date.rs`, `src/model.rs`: pure logic (dates, store operations, grouping, timetable selectors, overlap,
   backup import, sample data). No UI dependency.
-- `src/ui.rs`: palette and shared widgets (button, chip, badge, subject select, steppers).
-- `src/homework.rs`, `src/timetable.rs`: one screen each (view + its state methods).
+- `src/reminders.rs`: reminder rules and settings (pure, tested).
+- `src/ui.rs`: palette and shared widgets (button, chip, badge, switch, subject select, steppers).
+- `src/homework.rs`, `src/timetable.rs`, `src/settings.rs`: one screen each (view + its state methods); `settings.rs` also holds the reminder runner.
+- `src/os.rs`: the OS notification API behind a small interface (`rune-notify` in real builds, an in-memory fake in tests).
 - `src/lib.rs`: app state, shell (bottom bar, snackbar, FAB), timers, scenes.
 - `src/tests.rs`: UI tests through Rune's headless `Runtime` (tap by key, run frames).
 
@@ -66,14 +87,15 @@ notifications (the field is stored, nothing fires), sync, app tour, list animati
 
 | | status |
 |---|---|
-| `cargo test --lib` | ✅ 37/37 (9 pure-logic tests, the rest UI: homework flows, grid geometry, now-line position, overlap and time validation, FAB, toast placement, timers) |
+| `cargo test --lib` | ✅ 53/53 (18 pure-logic tests, the rest UI: homework flows, grid geometry, now-line position, overlap and time validation, FAB, toast placement, timers) |
 | Headless render (scenes: list, list-dark, done, new, edit, edit-dark, empty, timetable, timetable-dark, class-edit, timetable-empty) | ✅ looked at light + dark; see `shots/` |
-| `rune android build --release --abi arm64-v8a` | ✅ APK built, 45.9 MB |
+| `rune android build --release --abi arm64-v8a` | ✅ APK built, 46.2 MB (adds the `POST_NOTIFICATIONS` permission) |
 | Homework on a phone (owner, SM-S938B) | ✅ "works flawlessly, renders perfectly, very responsive" |
 | Timetable on a phone (owner, SM-S938B) | ✅ works; the now-line matches the clock (local time zone confirmed) and tapping empty space adds a class on that day. Other checklist items not individually reported |
+| Reminders on a phone | ❌ not yet (the Android notification calls compile and the APK builds, but nothing here can show a notification) |
 | Real desktop window | ❌ not run (no GPU/display here) |
 
-![timetable](shots/timetable.png) ![class](shots/class-edit.png)
+![timetable](shots/timetable.png) ![class](shots/class-edit.png) ![settings](shots/settings.png)
 
 ## Things I noticed
 
@@ -89,6 +111,23 @@ notifications (the field is stored, nothing fires), sync, app tour, list animati
 - **No `<select>`, no date or time picker** in Rune's kit: each is custom view code (here: an inline list,
   day steppers, time steppers). A reusable set is the main extra work a migration would add.
 - **Time zone:** the previous UTC limitation is replaced by `LocalTime`, confirmed on the phone for the now-line (not checked: "Due today" flipping at local midnight).
+- **The permission dialog's answer is not forwarded to `rune-notify` by Rune's Android host.** `rune-notify`
+  exposes `on_request_permissions_result` for the host to call, but `RuneActivity` never overrides
+  `onRequestPermissionsResult`, so the callback of `request_permission` doesn't fire. The dialog itself should
+  still appear; the prototype works around it by re-reading the permission every second for a minute after
+  asking. **This is the most likely thing to misbehave on the phone** (a status that stays "Checking…"/"Not
+  enabled yet" after you allow it would mean the re-read isn't seeing the grant).
+- **Closed-app delivery needs more than `rune-notify`.** It posts immediately; it has no scheduling. To
+  notify while the app isn't running, the shape is: schedule an Android alarm (`AlarmManager`, inexact or exact
+  with the `SCHEDULE_EXACT_ALARM` permission) per upcoming reminder, with a small Kotlin `BroadcastReceiver`
+  (bundled via `rune.toml` `sources`, as Rune's widget docs do) that posts the notification, and reschedule on
+  boot and whenever the data changes. Not built: it needs Kotlin + JNI glue that can't be verified without a
+  device, and the web app doesn't do it either.
+- **Notification icon:** `rune-notify` falls back to the app icon (or Android's default) for the small icon;
+  I haven't looked at how it renders. Channel: it creates a silent low-importance channel by default, so
+  reminders arrive without sound unless `Notification::sound(true)` is set. For reminders you'd want sound/
+  heads-up; that is a one-line change in `os.rs`.
+- **`rune-notify` is a separate dependency** (same repo and rev; Rune doesn't re-export it).
 - **Lists/grids aren't virtualized**, and saving writes the whole file on the UI thread: fine at this size.
 - **Round-tripping a real backup would be lossy**: exams, attendance and settings are ignored on read, so this
   prototype writes its own file and never overwrites a backup.
@@ -106,6 +145,28 @@ rune android build --release --abi arm64-v8a       # toolchain: ../../spikes/run
 `RUNE_DIRS_ROOT=<dir>` moves the data file (`<dir>/data/com.homeroom.proto.rune/homework.json`). On a first
 launch with no file the app shows sample data (dates relative to today). Headless scenes replace the clock with
 the real one, so the now-line only shows when the real time is inside the grid's hours.
+
+## Try on the phone (Reminders)
+
+Use the Settings tab (⚙ in the bottom bar). The sample data has a reminder on for "Lab write-up" (due today) and
+"Read acts 1–2 of Hamlet" (due tomorrow), and class reminders at 15 minutes.
+
+1. Settings → System notifications shows its status. Tap **Enable**: Android should show its "Allow notifications?"
+   prompt. Allow it. Does the status change to **On** within a few seconds? (If it stays "Not enabled yet", see
+   the first item under "Things I noticed".)
+2. Tap **Send a test**: a notification "Homeroom reminder: This is a test notification" should appear in the
+   shade. Pull the shade down to check; also try it with the app in the background (press Home, then come back
+   and tap Send a test and Home again quickly).
+3. Tap the notification: the app opens (on Settings for the test).
+4. With reminders on, the due homework should already have produced notifications the first minute the app was
+   open after allowing (they show once per day). To see them again, clear the app's data or change a due date.
+5. Classes: set **Classes, minutes before** to a big number (+ steps by 5, up to 120) so a class later today is
+   inside the window; within a minute you should get "Class in N min: …" as a toast and a notification. Tap it:
+   it should open that class on the Timetable.
+6. Homework cards: tap the ◷ on a card with reminders off: it turns dark (on, with the category default). With the
+   master switch off the ◷ dims and tapping it just explains.
+7. Switch reminders off in Settings: no new notifications. Back on: they can fire again (not repeats of today's).
+8. Kill the app and wait a minute: nothing arrives (foreground only; expected).
 
 ## Try on the phone (Timetable)
 

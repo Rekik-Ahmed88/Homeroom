@@ -12,17 +12,23 @@
 pub mod date;
 mod homework;
 pub mod model;
+mod os;
+pub mod reminders;
+mod settings;
 mod timetable;
 mod ui;
 
 use std::path::PathBuf;
+use std::sync::OnceLock;
 use std::time::Duration;
 
-use rune::{App, AppSpec, Color, Cx, El, LocalTime, Tx, WakeKey, col, el, row, text};
+use rune::{App, AppHandle, AppSpec, Color, Cx, El, LocalTime, Tx, WakeKey, col, el, row, text};
 
 use date::Date;
 use homework::Form;
 use model::{Data, Filter, Stamp};
+use os::Perm;
+use reminders::{Reminder, Seen};
 use timetable::PeriodForm;
 use ui::*;
 
@@ -35,12 +41,18 @@ const APP_ID: &str = "com.homeroom.proto.rune";
 const NAV_H: f32 = 60.0;
 const CLOCK_WAKE: WakeKey = WakeKey::new(1);
 const TOAST_WAKE: WakeKey = WakeKey::new(2);
+const PERM_WAKE: WakeKey = WakeKey::new(3);
+const PERM_POLL_SECS: f64 = 60.0;
+
+/// Lets code on other threads (notification callbacks) change the app state.
+pub(crate) static HANDLE: OnceLock<AppHandle<State>> = OnceLock::new();
 const TOAST_SECS: f64 = 3.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Tab {
     Homework,
     Timetable,
+    Settings,
 }
 
 // ---------------------------------------------------------------- state
@@ -58,6 +70,20 @@ pub(crate) struct State {
     toast: Option<String>,
     /// When the toast goes away (seconds on the app clock); set by `poll` once a toast appears.
     toast_until: Option<f64>,
+
+    // Reminders
+    /// What reminders were already shown (persisted next to the data file).
+    seen: Seen,
+    /// Reminders due for the OS, handed over by `poll`.
+    outbox: Vec<Reminder>,
+    /// Evaluate the reminder rules at the next tick (settings changed).
+    recheck: bool,
+    /// The last (day, minute) the rules were evaluated for.
+    checked: Option<(Date, u32)>,
+    perm: Perm,
+    /// A permission prompt was just shown; re-read the answer for a minute.
+    perm_pending: bool,
+    perm_until: Option<f64>,
 
     // Homework tab
     filter: Filter,
@@ -87,8 +113,14 @@ impl Default for State {
         let (today, now_min) = local_now();
         let path = rune::dirs::AppDirs::new(APP_ID).map(|d| d.data().join("homework.json"));
         let data = path.as_deref().and_then(load).unwrap_or_else(|| model::sample(today));
+        let seen = path
+            .as_ref()
+            .and_then(|p| std::fs::read_to_string(p.with_file_name("reminders-seen.json")).ok())
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default();
         let mut s = State::new(data, today, path);
         s.now_min = now_min;
+        s.seen = seen;
         s
     }
 }
@@ -114,6 +146,13 @@ impl State {
             tab: Tab::Homework,
             toast: None,
             toast_until: None,
+            seen: Seen::new(),
+            outbox: Vec::new(),
+            recheck: false,
+            checked: None,
+            perm: Perm::Unknown,
+            perm_pending: false,
+            perm_until: None,
             filter: Filter::Open,
             subject_filter: None,
             sheet_open: false,
@@ -153,6 +192,17 @@ impl State {
             (self.today, self.now_min) = now;
             changed = true;
         }
+        if self.recheck || self.checked != Some((self.today, self.now_min)) {
+            self.recheck = false;
+            self.checked = Some((self.today, self.now_min));
+            let before = self.toast.clone();
+            self.check_reminders();
+            changed |= self.toast != before;
+        }
+        if self.perm_pending {
+            self.perm_pending = false;
+            self.perm_until = Some(clock + PERM_POLL_SECS);
+        }
         match (self.toast.is_some(), self.toast_until) {
             (true, None) => self.toast_until = Some(clock + TOAST_SECS),
             (false, Some(_)) => self.toast_until = None,
@@ -174,7 +224,23 @@ impl State {
 /// Runs when a timer fires and after each handler: keeps the clock and the toast moving.
 fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let changed = s.tick(clock, local_now());
+    s.flush_outbox();
     tx.wake_after_key(CLOCK_WAKE, Duration::from_secs(30));
+    if s.perm == Perm::Unknown {
+        os::refresh_permission();
+    }
+    // After a permission prompt, re-read the answer every second until it settles (or a minute).
+    match s.perm_until {
+        Some(until) if clock < until && !matches!(s.perm, Perm::Allowed | Perm::Denied | Perm::Unavailable) => {
+            os::refresh_permission();
+            tx.wake_after_key(PERM_WAKE, Duration::from_secs(1));
+        }
+        Some(_) => {
+            s.perm_until = None;
+            tx.cancel_wake(PERM_WAKE);
+        }
+        None => {}
+    }
     match s.toast_until {
         Some(t) => tx.wake_at_key(TOAST_WAKE, t),
         None => tx.cancel_wake(TOAST_WAKE),
@@ -207,6 +273,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let content = match s.tab {
         Tab::Homework => homework::screen(s, &p),
         Tab::Timetable => timetable::screen(s, &p),
+        Tab::Settings => settings::screen(s, &p),
     };
 
     let nav = row()
@@ -222,6 +289,11 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(nav_item("nav-timetable", "Timetable", "▦", s.tab == Tab::Timetable, &p).on_press(|s: &mut State| {
             s.toast = None;
             s.tab = Tab::Timetable;
+        }))
+        .child(nav_item("nav-settings", "Settings", "⚙", s.tab == Tab::Settings, &p).on_press(|s: &mut State| {
+            s.toast = None;
+            s.tab = Tab::Settings;
+            os::refresh_permission();
         }));
 
     let page = col()
@@ -286,7 +358,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
 // ---------------------------------------------------------------- entry
 
 pub fn start() {
-    App::new(AppSpec::<State> {
+    let app = App::new(AppSpec::<State> {
         scenes: &[
             ("list", |s| s.dark_override = Some(false)),
             ("list-dark", |s| s.dark_override = Some(true)),
@@ -324,6 +396,11 @@ pub fn start() {
                 s.now_min = 11 * 60 + 20;
                 s.today = Date::from_ymd(2026, 12, 17).expect("valid date");
             }),
+            ("settings", |s| {
+                s.dark_override = Some(false);
+                s.tab = Tab::Settings;
+                s.perm = Perm::NotAsked;
+            }),
             ("class-edit", |s| {
                 s.dark_override = Some(false);
                 s.tab = Tab::Timetable;
@@ -339,8 +416,10 @@ pub fn start() {
         families: ("Figtree", "Figtree"),
         poll: Some(poll),
         ..AppSpec::new("Homeroom (Rune prototype)", (420.0, 820.0), State::default, view)
-    })
-    .run();
+    });
+    let _ = HANDLE.set(app.handle());
+    os::install();
+    app.run();
 }
 
 rune::android_main!(start);
