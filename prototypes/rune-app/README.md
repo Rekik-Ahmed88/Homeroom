@@ -1,4 +1,4 @@
-# Prototype: Homeroom screens in Rune (Homework, Timetable, Exams, Attendance, Reminders, Backup import/export)
+# Prototype: Homeroom screens in Rune (Homework, Timetable, Exams, Attendance, Reminders, Backup import/export, Subjects)
 
 Real screens of the web app rebuilt in Rune, in one app with a bottom bar, on the same pinned Rune
 rev as `../../spikes/rune`. One crate for desktop and Android. Android package id:
@@ -12,6 +12,7 @@ rev as `../../spikes/rune`. One crate for desktop and Android. Android package i
 - **Attendance** (`src/attendance.rs`, `src/study.rs`): `src/routes/attendance.tsx`, `attendance-mark.tsx`. Phone-tested by the owner: all checks pass.
 - **Closed-app reminders** (`src/background.rs`, `android/…/Background.kt`): no web equivalent (the web app only reminds while open). Phone-tested by the owner: all checks pass.
 - **Backup import / export and semesters** (`src/backup.rs`, `src/backup_ui.rs`): `src/lib/backup.ts`, `semesters.ts`, `settings/backup-section.tsx`, `semester-section.tsx`. Phone-tested by the owner: all checks pass, and the web export and the prototype's re-export carry identical data.
+- **Subject and semester management** (`src/manage.rs`, `src/subjects.rs`, `src/semesters.rs`): `src/store.ts` subject / semester actions, `subject-form.tsx`, `settings/semester-section.tsx`. Headless-tested; phone run pending.
 
 ## Homework
 
@@ -73,7 +74,7 @@ closed app see "Closed-app reminders" below.
 | Add / edit sheet: title, subject, date, score, out of, notes, reminder days; the web's validation messages ("Add a title", "Total must be above zero", "Score must be between 0 and N"); new exams start with the category default reminder days; delete with confirm | ✅ the date field is the ‹ › + Today / Tomorrow / Next week picker (no month grid); score and total use the decimal keypad |
 | Per-exam bell | ✅ same as homework; exam reminders fire like homework ones until the exam is graded |
 | Exam reminder days in Settings; "enable all" fills exams too | ✅ (`Data::enable_all_reminders`) |
-| Subject "New subject…" from the sheet, subject editing | ❌ not in the prototype (nor on the other screens) |
+| Subject "New subject…" from the sheet | ✅ last row of the subject list; see Subject and semester management |
 
 ## Attendance
 
@@ -172,6 +173,22 @@ shown in UTC, not local time; there is an Undo; no "start fresh" / "load sample"
 **Not modelled but preserved:** the profile name, theme and "sample banner dismissed" aren't shown or editable here
 (there is no theme switch yet), but they survive import → use → export.
 
+## Subject and semester management
+
+Until now subjects only came from imports or the sample. Ported from the web app's `store.ts` and `subject-form.tsx`
+(`src/manage.rs` holds the pure operations, same tombstone rules as `applyBackup`):
+
+| Web app | Prototype |
+|---|---|
+| Add a subject (Attendance header +, "New subject…" in the homework / exam / class selects, empty Timetable and Attendance) | ✅ one sheet (`src/subjects.rs`); coming from a form's select, the new subject is picked there |
+| Edit a subject (pencil on each Attendance row and inside a subject's page) | ✅ name, course code (max 20), teacher, attendance target 50–100 (blank keeps the old one), eight colours; "Give the subject a name" if empty |
+| Delete a subject with its classes, homework, exams and attendance | ✅ asks twice (the button turns into "Delete subject and its classes"); everything is tombstoned so a later merge doesn't bring it back; open drafts and filters naming it are dropped |
+| Add semester ("Semester N", becomes the active one), rename, delete (never the last; data goes with it; the first remaining one becomes active) | ✅ Settings → Semester card |
+| "Load sample week" (replaces the *active* semester) and "Start fresh" (everything) | ✅ Settings → Reset card at the bottom. The web holds a button to confirm; here the first tap arms it (text changes) and the second runs it. Both can be undone: the Backup card's button reads **Undo sample week** / **Undo start fresh** |
+| Sample-week reuse of ids | the sample's ids are re-stamped so loading it twice doesn't collide |
+
+![new subject](shots/subject-new.png) ![edit, dark](shots/subject-edit-dark.png) ![semester delete](shots/semesters-edit.png)
+
 ## Shared
 
 - Persistence: JSON file in the app's data dir (`rune::dirs`), written after every change.
@@ -183,7 +200,7 @@ shown in UTC, not local time; there is an Undo; no "start fresh" / "load sample"
 - Timers: Rune's `poll` hook with keyed wakes drives the now-line (every 30 s, and across midnight) and the
   snackbar (auto-dismiss after 3 s), so nothing polls while idle.
 
-Not in it: the Today tab, adding/renaming semesters, "new subject…" and subject editing, sync, app tour, list animations,
+Not in it: the Today tab, sync, app tour, list animations,
 TalkBack work, a configurable time for the closed-app homework/exam reminders.
 
 ## Layout of the code
@@ -193,6 +210,7 @@ TalkBack work, a configurable time for the closed-app homework/exam reminders.
   `src/backup_ui.rs`: the Settings cards, the import dialog and the file-picker calls.
 - `src/reminders.rs`: reminder rules and settings (pure, tested). `src/study.rs`: exam and attendance rules (pure, tested). `src/background.rs`: the closed-app plan (pure, tested).
 - `src/ui.rs`: palette and shared widgets (button, chip, badge, switch, subject select, steppers).
+- `src/manage.rs`: subject / semester operations (pure, tested). `src/subjects.rs`: the subject sheet. `src/semesters.rs`: the Semester card and the Reset card.
 - `src/homework.rs`, `src/timetable.rs`, `src/exams.rs`, `src/attendance.rs`, `src/settings.rs`: one screen each (view + its state methods); `settings.rs` also holds the reminder runner.
 - `src/os.rs`: the OS notification API behind a small interface (`rune-notify` in real builds, an in-memory fake in tests), plus the Android JNI glue.
 - `android/com/homeroom/proto/rune/`: `HomeroomActivity.kt` (registers with `rune-notify`, arms alarms when left, passes taps on) and `Background.kt` (the alarm scheduler, `ReminderReceiver`, `BootReceiver`); included by `rune.toml` `sources`.
@@ -203,7 +221,7 @@ TalkBack work, a configurable time for the closed-app homework/exam reminders.
 
 | | status |
 |---|---|
-| `cargo test --lib` | ✅ 99/99 (+1 ignored dump helper). Pure logic plus UI through the headless runtime: homework, timetable, exams, attendance incl. the Back gesture, reminders, the closed-app plan files, the five tabs, and for import: a real web backup round-trips field for field, every parse error message, replace/tombstone/`rev` rules, semester scoping incl. reminders, the web app's weekday and time convention, the confirm dialog (Cancel, Back, Replace, Undo), an export read back, a file from the previous build, an unreadable data file |
+| `cargo test --lib` | ✅ 114/114 (+1 ignored dump helper); for subjects and semesters: add with the web form's rules, edit from the list and from a subject's page, delete cascades with tombstones, "New subject…" from the homework / exam / class selects selects the new subject, Back closes one sheet at a time, empty states, semester add / rename / delete (last one stays), the two wipes and Undo, wipe tombstones survive an export. Pure logic plus UI through the headless runtime: homework, timetable, exams, attendance incl. the Back gesture, reminders, the closed-app plan files, the five tabs, and for import: a real web backup round-trips field for field, every parse error message, replace/tombstone/`rev` rules, semester scoping incl. reminders, the web app's weekday and time convention, the confirm dialog (Cancel, Back, Replace, Undo), an export read back, a file from the previous build, an unreadable data file |
 | The web app's own `parseBackup` on this build's exports | ✅ ran the real `src/lib/backup.ts` parser (imports stubbed) on three exports: a re-export of the web backup, the same after a Replace, and the prototype's sample. All accepted with the right counts |
 | Headless render (scenes incl. exams, exam-edit, attendance, attendance-detail, settings) | ✅ looked at; see `shots/` |
 | `rune android build --release --abi arm64-v8a` | ✅ APK built. Checked without a device: the three `Java_…` symbols are exported, `Background`/`ReminderReceiver`/`BootReceiver` are in the dex, the manifest lists both receivers and the alarm/boot permissions |
@@ -213,6 +231,7 @@ TalkBack work, a configurable time for the closed-app homework/exam reminders.
 | Reminders, build 2 (owner, SM-S938B) | ✅ Permission dialog now appears; Allow → "On", Deny → "Blocked in system settings". Class reminder works (build 1's miss was the tester looking at Monday instead of the current day, not a bug). Closed-app delivery still not covered by design |
 | Exams, Attendance, closed-app reminders on a phone (owner, SM-S938B) | ✅ "all tests pass" on the new build: the Exams, Attendance (incl. Back inside a subject) and Closed-app reminders checklists, with the alarm → receiver → notification → tap path running on the device. Per-step details weren't reported |
 | Import / export on a phone (owner, SM-S938B) | ✅ all 13 checklist steps pass, including the Android document picker (open and save). I diffed the owner's two files (the web app's export, and the prototype's export after importing it): every collection and all settings are identical, including the web-only `installHintDismissed` setting that this build has no field for. Only `rev` and `tombstones` differ, as designed: `rev` moved forward, and 82 extra tombstones appeared for the prototype's own sample records that the Replace discarded (31 of the web's existing tombstones for ids the sample reuses, such as `sub-math` and `p1`, got the import time, which is what the web app's `applyBackup` does too) |
+| Subject management on a phone | ⏳ not yet: the "Try on the phone (Subject management)" checklist is for the next build |
 | Real desktop window / desktop file dialogs | ❌ not run (no GPU/display or portal here) |
 
 ![timetable](shots/timetable.png) ![class](shots/class-edit.png) ![settings](shots/settings.png)
@@ -280,6 +299,23 @@ rune android build --release --abi arm64-v8a       # toolchain: ../../spikes/run
 `RUNE_DIRS_ROOT=<dir>` moves the data file (`<dir>/data/com.homeroom.proto.rune/homework.json`). On a first
 launch with no file the app shows sample data (dates relative to today). Headless scenes replace the clock with
 the real one, so the now-line only shows when the real time is inside the grid's hours.
+
+## Try on the phone (Subject management)
+
+Only in the prototype. If you want to keep your imported data, export it first (Settings → Backup → Export…).
+
+1. Attendance: a round **+** in the header and a pencil on every subject row. Tap **+**: a "New subject" sheet. Tap Add subject with the name empty: red "Give the subject a name", the sheet stays.
+2. Type a name, a teacher, set the target to 20 (it should become 50 when saved), pick a colour → Add subject. A "Subject added" line, and it's in the list with its colour.
+3. Pencil on it: the sheet is filled in. Change the name, clear the target field, Save: "Subject updated", target unchanged.
+4. Open a subject (tap its row) → pencil next to the title opens the same sheet. With the sheet open, press Back: only the sheet closes, you stay in the subject. Back again: list.
+5. Homework → + → open the Subject list: the last row is **New subject…**. Tap it, add one: the homework form is still open and has the new subject picked. Back with the subject sheet open closes only that sheet. Same on Exams and in the Timetable class form.
+6. Timetable → add a class on the new subject; Homework → add something to it.
+7. Edit the new subject → scroll to the bottom → Delete: the button changes to "Delete subject and its classes". Tap again: "Subject removed", and its class and homework are gone from every screen.
+8. Settings → Semester: **Add** makes "Semester 2" active and empty (every screen empty). **Rename** → type a name → Save. Switch back with the chips.
+9. Delete on the new semester: red confirm line; Cancel keeps it, Delete removes it and the app falls back to the first semester. Delete is greyed when only one semester is left.
+10. Bottom of Settings → Reset: **Load sample week**: first tap changes the caption to "Tap again: replace this semester", second tap loads it into the active semester only. Open Backup card: **Undo sample week** brings your data back.
+11. **Start fresh**: same two taps, wipes everything to one empty semester. **Undo start fresh** brings it back. Leaving Settings and returning un-arms a half-pressed button.
+12. Close the app fully, reopen: everything from the steps above is still as you left it.
 
 ## Try on the phone (Import / export)
 

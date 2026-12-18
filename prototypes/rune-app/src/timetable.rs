@@ -58,6 +58,9 @@ impl State {
     }
 
     pub(crate) fn close_period_sheet(&mut self) {
+        if self.subject_sheet {
+            return self.close_subject_sheet();
+        }
         self.period_sheet = false;
         if let Some(f) = &mut self.pform {
             f.subject_open = false;
@@ -186,7 +189,10 @@ pub(crate) fn screen(s: &State, p: &Pal) -> El {
                 .child(text("Drop classes onto each day.").font(body()).color(p.muted))
                 .child(el().h(8.0))
                 .child(if s.data.subjects_in_scope().is_empty() {
-                    text("Add a subject first (not in this prototype).").font(small()).color(p.muted)
+                    button("tt-empty-subject".into(), "Add a subject first", true, p)
+                        .grow(0.0)
+                        .px(20.0)
+                        .on_press(|s: &mut State| s.open_subject_sheet(None, crate::subjects::Then::Nothing))
                 } else {
                     button("tt-empty-add".into(), "Add a class", true, p).grow(0.0).px(20.0).on_press(add_for(0))
                 }),
@@ -390,6 +396,7 @@ pub(crate) fn sheet(s: &State, f: &PeriodForm, cx: &mut Cx<State>, p: &Pal) -> E
                 f.error = None;
             }
         },
+        crate::subjects::Then::Period,
     );
 
     let mut days = row().w_full().gap(6.0);

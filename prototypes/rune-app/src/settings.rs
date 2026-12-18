@@ -380,9 +380,10 @@ pub(crate) fn screen(s: &State, p: &Pal) -> El {
         .pb(24.0)
         .gap(16.0)
         .child(text("Settings").font(heading(32.0)).color(p.fg))
-        .child(crate::backup_ui::semester_card(s, p))
+        .child(crate::semesters::card(s, p))
         .child(backup)
         .child(card)
         .child(system)
         .child(background)
+        .child(crate::semesters::danger_card(s, p))
 }

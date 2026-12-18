@@ -1299,3 +1299,229 @@ fn the_web_apps_days_and_times_mean_the_same_here() {
     assert_eq!(web.grid_bounds(), own.grid_bounds());
     assert_eq!(web.visible_days(), own.visible_days());
 }
+
+// ---------------------------------------------------------------- subjects and semesters
+
+fn esc(rt: &mut Runtime<State>) {
+    rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+    for _ in 0..3 {
+        rt.frame(1.0 / 60.0);
+    }
+}
+
+#[test]
+fn a_subject_is_added_from_attendance_with_the_web_forms_rules() {
+    let mut rt = app();
+    tap(&mut rt, "nav-attendance");
+    tap(&mut rt, "att-add");
+    assert!(rt.state.subject_sheet && has(&rt, "subject-sheet") && !has(&rt, "sdelete"), "new subjects have no delete");
+    // No name: refused, sheet stays.
+    tap(&mut rt, "ssave");
+    assert!(rt.state.subject_sheet);
+    assert_eq!(rt.state.sform.as_ref().unwrap().error.as_deref(), Some("Give the subject a name"));
+    {
+        let f = rt.state.sform.as_mut().unwrap();
+        f.name = TextEdit::new("  Art ");
+        f.code = TextEdit::new("ART-1012345678901234567890");
+        f.teacher = TextEdit::new("Ms. Lind");
+        f.target_pct = TextEdit::new("20");
+        f.color = model::SubjectColor::Wine;
+    }
+    tap(&mut rt, "ssave");
+    assert!(!rt.state.subject_sheet && rt.state.sform.is_none());
+    assert_eq!(rt.state.toast.as_deref(), Some("Subject added"));
+    let sub = rt.state.data.subjects.last().unwrap().clone();
+    assert_eq!((sub.name.as_str(), sub.teacher.as_str(), sub.attendance_target, sub.color), ("Art", "Ms. Lind", 50, model::SubjectColor::Wine));
+    assert_eq!(sub.course_code.chars().count(), 20, "the code is cut to 20 characters");
+    assert_eq!(sub.semester_id, rt.state.data.active_semester_id);
+    assert!(has(&rt, &format!("att-{}", sub.id)), "it shows in the list");
+}
+
+#[test]
+fn a_subject_can_be_edited_from_the_list_and_from_its_page() {
+    let mut rt = app();
+    tap(&mut rt, "nav-attendance");
+    tap(&mut rt, "att-edit-sub-his");
+    assert!(rt.state.subject_sheet && has(&rt, "sdelete"));
+    {
+        let f = rt.state.sform.as_ref().unwrap();
+        assert_eq!((f.name.text.as_str(), f.code.text.as_str(), f.target_pct.text.as_str()), ("History", "HIS-110", "75"));
+    }
+    rt.state.sform.as_mut().unwrap().name = TextEdit::new("World history");
+    rt.state.sform.as_mut().unwrap().target_pct = TextEdit::new("");
+    tap(&mut rt, "sc-sea");
+    tap(&mut rt, "ssave");
+    let s = rt.state.data.subject("sub-his").unwrap();
+    assert_eq!((s.name.as_str(), s.attendance_target, s.color), ("World history", 75, model::SubjectColor::Sea), "blank target keeps the old one");
+    assert_eq!(rt.state.toast.as_deref(), Some("Subject updated"));
+    // The pencil inside a subject's page edits that subject too, and Back closes the sheet first.
+    tap(&mut rt, "att-sub-his");
+    tap(&mut rt, "att-detail-edit");
+    assert!(rt.state.subject_sheet);
+    esc(&mut rt);
+    assert!(!rt.state.subject_sheet && rt.state.att_subject.as_deref() == Some("sub-his"), "Back closes the sheet, not the page");
+    esc(&mut rt);
+    assert!(rt.state.att_subject.is_none());
+}
+
+#[test]
+fn deleting_a_subject_asks_twice_and_takes_its_records_with_it() {
+    let mut rt = app();
+    let before = rt.state.data.clone();
+    tap(&mut rt, "nav-attendance");
+    tap(&mut rt, "att-sub-math");
+    tap(&mut rt, "att-detail-edit");
+    scroll_to_end_of(&mut rt, "ssheet-scroll");
+    tap(&mut rt, "sdelete");
+    assert!(rt.state.sform.as_ref().unwrap().confirm_delete && rt.state.data.subject("sub-math").is_some(), "first press only arms");
+    tap(&mut rt, "sdelete");
+    let d = &rt.state.data;
+    assert!(d.subject("sub-math").is_none() && d.homework.iter().all(|h| h.subject_id != "sub-math"));
+    assert!(d.periods.iter().all(|x| x.subject_id != "sub-math") && d.attendance.iter().all(|x| x.subject_id != "sub-math"));
+    assert!(d.tombstones.iter().any(|t| t.id == "sub-math") && d.tombstones.iter().any(|t| t.id == "h1"));
+    assert_eq!(d.subjects.len(), before.subjects.len() - 1);
+    assert!(rt.state.att_subject.is_none() && !rt.state.subject_sheet, "the open page of a deleted subject is left");
+    assert_eq!(rt.state.toast.as_deref(), Some("Subject removed"));
+}
+
+#[test]
+fn new_subject_from_a_forms_select_picks_it_there_and_back_closes_one_sheet_at_a_time() {
+    for (tab, open, then_key) in [("nav-homework", "add", "subject"), ("nav-exams", "exam-add", "subject")] {
+        let mut rt = app();
+        tap(&mut rt, tab);
+        tap(&mut rt, open);
+        tap(&mut rt, then_key);
+        assert!(has(&rt, "subject-new"), "the select ends with New subject…");
+        tap(&mut rt, "subject-new");
+        assert!(rt.state.subject_sheet);
+        // Back closes the subject sheet only; the form underneath survives.
+        esc(&mut rt);
+        assert!(!rt.state.subject_sheet && (rt.state.sheet_open || rt.state.exam_sheet));
+        tap(&mut rt, "subject-new");
+        rt.state.sform.as_mut().unwrap().name = TextEdit::new("Latin");
+        tap(&mut rt, "ssave");
+        let new_id = rt.state.data.subjects.last().unwrap().id.clone();
+        assert!(!rt.state.subject_sheet);
+        let picked = rt.state.form.as_ref().map(|f| f.subject_id.clone()).filter(|_| rt.state.sheet_open).or_else(|| rt.state.eform.as_ref().map(|f| f.subject_id.clone()));
+        assert_eq!(picked, Some(new_id), "the new subject is selected in the form that asked for it");
+    }
+    // And from the class form.
+    let mut rt = app();
+    tap(&mut rt, "nav-timetable");
+    tap(&mut rt, "tt-add");
+    tap(&mut rt, "subject");
+    tap(&mut rt, "subject-new");
+    rt.state.sform.as_mut().unwrap().name = TextEdit::new("Latin");
+    tap(&mut rt, "ssave");
+    assert_eq!(rt.state.pform.as_ref().unwrap().subject_id, rt.state.data.subjects.last().unwrap().id);
+}
+
+#[test]
+fn with_no_subjects_every_empty_state_offers_to_add_one() {
+    let mut rt = rt_with(State::new(Data { semesters: vec![model::Semester { id: "q".into(), name: "Semester 1".into(), extra: Default::default() }], active_semester_id: "q".into(), ..Data::default() }, today(), None));
+    tap(&mut rt, "nav-attendance");
+    assert!(has(&rt, "att-empty-add"));
+    tap(&mut rt, "nav-timetable");
+    assert!(has(&rt, "tt-empty-subject"));
+    tap(&mut rt, "tt-empty-subject");
+    assert!(rt.state.subject_sheet);
+    rt.state.sform.as_mut().unwrap().name = TextEdit::new("Maths");
+    tap(&mut rt, "ssave");
+    assert_eq!(rt.state.data.subjects.len(), 1);
+    assert!(has(&rt, "tt-empty-add"), "now there's something to put a class on");
+}
+
+#[test]
+fn semesters_can_be_added_renamed_and_deleted_and_the_last_one_stays() {
+    let mut rt = app();
+    tap(&mut rt, "nav-settings");
+    tap(&mut rt, "sem-add");
+    assert_eq!(rt.state.data.semesters.len(), 2);
+    assert_eq!(rt.state.data.semester(&rt.state.data.active_semester_id).unwrap().name, "Semester 2");
+    assert!(rt.state.data.subjects_in_scope().is_empty(), "the new semester is empty");
+    tap(&mut rt, "nav-homework");
+    assert!(rt.state.data.homework_in_scope().is_empty());
+    tap(&mut rt, "nav-settings");
+    // Rename.
+    tap(&mut rt, "sem-rename");
+    assert_eq!(rt.state.sem_rename.as_ref().unwrap().text, "Semester 2");
+    rt.state.sem_rename = Some(TextEdit::new("  Spring  "));
+    tap(&mut rt, "sem-name-save");
+    assert_eq!(rt.state.data.semester(&rt.state.data.active_semester_id).unwrap().name, "Spring");
+    assert!(rt.state.sem_rename.is_none());
+    // A blank name is ignored.
+    tap(&mut rt, "sem-rename");
+    rt.state.sem_rename = Some(TextEdit::new("   "));
+    tap(&mut rt, "sem-name-save");
+    assert_eq!(rt.state.data.semester(&rt.state.data.active_semester_id).unwrap().name, "Spring");
+    // Delete asks first; Cancel keeps it.
+    tap(&mut rt, "sem-delete");
+    assert!(rt.state.sem_confirm_remove && has(&rt, "sem-confirm"));
+    tap(&mut rt, "sem-del-cancel");
+    assert_eq!(rt.state.data.semesters.len(), 2);
+    tap(&mut rt, "sem-delete");
+    tap(&mut rt, "sem-del-confirm");
+    assert_eq!(rt.state.data.semesters.len(), 1);
+    assert_eq!(rt.state.data.subjects.len(), 7, "the other semester's data is untouched");
+    assert_eq!(rt.state.data.active_semester_id, rt.state.data.semesters[0].id);
+    // The last semester can't be deleted.
+    tap(&mut rt, "sem-delete");
+    assert!(!rt.state.sem_confirm_remove);
+}
+
+#[test]
+fn deleting_a_semester_removes_what_it_held_and_leaves_tombstones() {
+    let mut rt = rt_with(State::new(backup::parse(WEB_BACKUP).unwrap().data, today(), None));
+    tap(&mut rt, "nav-settings");
+    tap(&mut rt, "sem-sem-old");
+    tap(&mut rt, "sem-delete");
+    tap(&mut rt, "sem-del-confirm");
+    let d = &rt.state.data;
+    assert!(d.semester("sem-old").is_none() && d.subject("sub-art").is_none() && d.find("hw-art").is_none());
+    assert!(["sem-old", "sub-art", "hw-art", "ex-art", "per-art", "att-art-1"].iter().all(|id| d.tombstones.iter().any(|t| t.id == *id)));
+    assert_eq!(d.active_semester_id, "sem-sample");
+}
+
+#[test]
+fn the_two_wipes_need_two_taps_and_can_be_undone() {
+    let mut rt = app();
+    let before = rt.state.data.clone();
+    tap(&mut rt, "nav-settings");
+    scroll_to_end_of(&mut rt, "settings-screen");
+    tap(&mut rt, "dg-fresh");
+    assert!(rt.state.danger_armed.is_some() && rt.state.data == before, "the first tap only arms");
+    tap(&mut rt, "dg-fresh");
+    let d = &rt.state.data;
+    assert!(d.subjects.is_empty() && d.homework.is_empty() && d.attendance.is_empty());
+    assert_eq!(d.semesters.len(), 1);
+    assert!(rt.state.danger_armed.is_none());
+    assert!(has(&rt, "bk-undo"));
+    // Arming one and pressing the other re-arms instead of running it.
+    tap(&mut rt, "dg-sample");
+    assert!(rt.state.data.subjects.is_empty());
+    tap(&mut rt, "dg-sample");
+    assert_eq!(rt.state.data.subjects_in_scope().len(), 7);
+    assert_eq!(rt.state.data.homework_in_scope().len(), 6);
+    // Undo goes back one step (to the empty data), and then there is nothing more to undo.
+    scroll_to_end_of(&mut rt, "settings-screen");
+    let sample_loaded = rt.state.data.clone();
+    assert_ne!(sample_loaded, before);
+    // Start fresh again, then undo it: back to the sample week.
+    tap(&mut rt, "dg-fresh");
+    tap(&mut rt, "dg-fresh");
+    let emptied = rt.state.undo.as_ref().map(|(w, _)| *w);
+    assert_eq!(emptied, Some("start fresh"));
+    rt.state.undo_import();
+    assert_eq!(rt.state.data.subjects, sample_loaded.subjects);
+    assert_eq!(rt.state.data.homework, sample_loaded.homework);
+    assert_eq!(rt.state.data.exams, sample_loaded.exams);
+}
+
+#[test]
+fn tombstones_from_a_wipe_survive_an_export() {
+    let mut s = State::new(model::sample(today()), today(), None);
+    s.danger_pressed(semesters::Danger::Fresh);
+    s.danger_pressed(semesters::Danger::Fresh);
+    let parsed = backup::parse(&backup::export(&s.data, 5)).unwrap().data;
+    assert!(parsed.tombstones.iter().any(|t| t.id == "sub-math") && parsed.subjects.is_empty());
+}

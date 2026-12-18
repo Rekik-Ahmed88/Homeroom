@@ -108,22 +108,30 @@ impl State {
         }
         let next = backup::apply(&self.data, p.parsed.data, now);
         let counts = backup::counts(&next);
-        self.undo = Some(std::mem::replace(&mut self.data, next));
+        self.undo = Some(("import", std::mem::replace(&mut self.data, next)));
         self.reset_after_data_swap();
         self.persist();
         self.backup_msg = Some((false, format!("Imported {}: {counts}", p.name)));
     }
 
     pub(crate) fn undo_import(&mut self) {
-        let Some(old) = self.undo.take() else { return };
+        let Some((what, old)) = self.undo.take() else { return };
         self.data = old;
         self.reset_after_data_swap();
         self.persist();
-        self.backup_msg = Some((false, "Import undone: your earlier data is back".into()));
+        self.backup_msg = Some((false, format!("Undid {what}: your earlier data is back")));
     }
 
     /// Ids held by open sheets and filters may not exist in the new data.
     fn reset_after_data_swap(&mut self) {
+        self.forget_open_views();
+        self.recheck = true;
+    }
+
+    /// Closes every sheet and drops drafts and filters that name subjects, for when subjects change.
+    pub(crate) fn forget_open_views(&mut self) {
+        self.subject_sheet = false;
+        self.sform = None;
         self.sheet_open = false;
         self.form = None;
         self.period_sheet = false;
@@ -134,50 +142,7 @@ impl State {
         self.exam_subject = None;
         self.att_subject = None;
         self.toast = None;
-        self.recheck = true;
     }
-
-    pub(crate) fn set_semester(&mut self, id: &str) {
-        if self.data.active_semester_id == id || self.data.semester(id).is_none() {
-            return;
-        }
-        self.data.active_semester_id = id.to_string();
-        // Filters and half-open views name subjects of the semester we just left.
-        self.subject_filter = None;
-        self.exam_subject = None;
-        self.att_subject = None;
-        self.recheck = true;
-        self.persist();
-    }
-}
-
-/// The "Semester" card: which semester the screens show.
-pub(crate) fn semester_card(s: &State, p: &Pal) -> El {
-    let mut chips = row().w_full().gap(8.0).flex_wrap();
-    for sem in &s.data.semesters {
-        let id = sem.id.clone();
-        chips = chips.child(
-            chip(format!("sem-{}", sem.id), &sem.name, sem.id == s.data.active_semester_id, p)
-                .on_press(move |s: &mut State| s.set_semester(&id)),
-        );
-    }
-    col()
-        .key("semester-card")
-        .w_full()
-        .gap(12.0)
-        .px(16.0)
-        .py(16.0)
-        .radius(16.0)
-        .fill(p.elevated)
-        .border(1.0, p.border)
-        .child(text("Semester").font(medium(16.0)).color(p.fg))
-        .child(
-            text("Every screen and reminder shows one semester. Subjects belong to a semester; their classes, homework, exams and attendance follow.")
-                .font(small())
-                .color(p.muted)
-                .wrap(),
-        )
-        .child(chips)
 }
 
 /// The "Backup" card: export, import, what happened, undo.
@@ -215,8 +180,8 @@ pub(crate) fn card(s: &State, p: &Pal) -> El {
                 .wrap(),
         );
     }
-    if s.undo.is_some() {
-        c = c.child(button("bk-undo".into(), "Undo import", false, p).on_press(|s: &mut State| s.undo_import()));
+    if let Some((what, _)) = &s.undo {
+        c = c.child(button("bk-undo".into(), &format!("Undo {what}"), false, p).on_press(|s: &mut State| s.undo_import()));
     }
     c
 }

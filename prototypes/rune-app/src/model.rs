@@ -554,7 +554,7 @@ impl Stamp {
             .unwrap_or(0);
         Stamp { unix_ms: ms, seq }
     }
-    fn new_id(self) -> String {
+    pub fn new_id(self) -> String {
         format!("{:x}-{:x}", self.unix_ms, self.seq)
     }
     pub fn iso(self) -> String {

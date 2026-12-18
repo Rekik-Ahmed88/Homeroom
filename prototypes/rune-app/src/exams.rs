@@ -77,6 +77,9 @@ impl State {
     }
 
     pub(crate) fn close_exam_sheet(&mut self) {
+        if self.subject_sheet {
+            return self.close_subject_sheet();
+        }
         self.exam_sheet = false;
         if let Some(f) = &mut self.eform {
             f.subject_open = false;
@@ -353,6 +356,7 @@ pub(crate) fn sheet(s: &State, f: &ExamForm, cx: &mut Cx<State>, p: &Pal) -> El 
                 f.error = None;
             }
         },
+        crate::subjects::Then::Exam,
     );
 
     let date = date_picker(

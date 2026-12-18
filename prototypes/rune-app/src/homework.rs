@@ -60,6 +60,10 @@ impl State {
 
     /// Dismiss without discarding the draft.
     pub(crate) fn close_sheet(&mut self) {
+        if self.subject_sheet {
+            // The subject sheet is on top of this one: Back closes that first.
+            return self.close_subject_sheet();
+        }
         self.sheet_open = false;
         if let Some(f) = &mut self.form {
             f.subject_open = false;
@@ -306,6 +310,7 @@ pub(crate) fn sheet(s: &State, f: &Form, cx: &mut Cx<State>, p: &Pal) -> El {
                 f.error = None;
             }
         },
+        crate::subjects::Then::Homework,
     );
 
     // Due date: step by day, or jump.

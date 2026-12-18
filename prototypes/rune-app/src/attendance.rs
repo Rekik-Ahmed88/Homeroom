@@ -10,6 +10,7 @@ use rune::{El, ScrollSpec, col, el, row, spacer, text};
 use crate::date::Date;
 use crate::model::{AttendanceStatus, DAY_FULL, DAY_LETTERS};
 use crate::study::{remaining_skips, stats};
+use crate::subjects::Then;
 use crate::ui::*;
 use crate::{Color, State};
 
@@ -40,11 +41,33 @@ impl State {
     }
 }
 
+/// A round "+" / pencil button with a glyph.
+fn round_button(key: &'static str, label: &'static str, glyph: &'static str, filled: bool, p: &Pal) -> El {
+    el().key(key)
+        .role("button")
+        .label(label)
+        .focusable(true)
+        .size(44.0, 44.0)
+        .radius(22.0)
+        .center()
+        .fill(if filled { p.primary } else { p.surface })
+        .child(text(glyph).font(medium(if filled { 26.0 } else { 18.0 })).color(if filled { p.primary_fg } else { p.fg }))
+}
+
 fn header(overall: Option<u32>, p: &Pal) -> El {
+    let add = round_button("att-add", "Add subject", "+", true, p)
+        .on_press(|s: &mut State| s.open_subject_sheet(None, Then::Nothing));
+    let title = row()
+        .w_full()
+        .gap(12.0)
+        .center_y()
+        .child(text("Attendance").font(heading(32.0)).color(p.fg))
+        .child(spacer())
+        .child(add);
     col()
         .gap(2.0)
         .w_full()
-        .child(text("Attendance").font(heading(32.0)).color(p.fg))
+        .child(title)
         .child(
             text(format!(
                 "{} · Late counts as present; excused is ignored.",
@@ -106,19 +129,18 @@ fn list(s: &State, p: &Pal) -> El {
         }
 
         let id = sub.id.clone();
-        c = c.child(
-            row()
+        let edit_id = sub.id.clone();
+        let main = row()
                 .key(format!("att-{}", sub.id))
                 .role("button")
                 .label(format!("Open {} attendance", sub.name))
                 .focusable(true)
-                .w_full()
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0)
                 .gap(12.0)
                 .px(12.0).py(12.0)
                 .center_y()
-                .radius(16.0)
-                .fill(p.elevated)
-                .border(1.0, p.border)
                 .child(ring(st.percent, tone, p))
                 .child(
                     col()
@@ -136,7 +158,26 @@ fn list(s: &State, p: &Pal) -> El {
                         .child(text(summary).font(small()).color(p.muted).wrap())
                         .child(badges),
                 )
-                .on_press(move |s: &mut State| s.open_attendance(&id)),
+                .on_press(move |s: &mut State| s.open_attendance(&id));
+        // The row's pencil is its own button, so it isn't inside the row that opens the subject.
+        let pencil = el()
+            .key(format!("att-edit-{}", sub.id))
+            .role("button")
+            .label(format!("Edit {}", sub.name))
+            .focusable(true)
+            .w(52.0)
+            .self_stretch()
+            .center()
+            .child(text("✎").font(medium(16.0)).color(p.muted))
+            .on_press(move |s: &mut State| s.open_subject_sheet(Some(edit_id.clone()), Then::Nothing));
+        c = c.child(
+            row()
+                .w_full()
+                .radius(16.0)
+                .fill(p.elevated)
+                .border(1.0, p.border)
+                .child(main)
+                .child(pencil),
         );
     }
     col()
@@ -174,6 +215,13 @@ fn empty(p: &Pal) -> El {
                         .font(body())
                         .color(p.muted)
                         .wrap(),
+                )
+                .child(el().h(8.0))
+                .child(
+                    button("att-empty-add".into(), "Add a subject", true, p)
+                        .grow(0.0)
+                        .px(20.0)
+                        .on_press(|s: &mut State| s.open_subject_sheet(None, Then::Nothing)),
                 ),
         )
 }
@@ -214,7 +262,13 @@ fn detail(s: &State, subject_id: &str, p: &Pal) -> El {
                 .gap(8.0)
                 .center_y()
                 .child(el().size(12.0, 12.0).radius(6.0).fill(subject_color(sub.color, p.dark)))
-                .child(text(sub.name.clone()).font(heading(28.0)).color(p.fg)),
+                .child(text(sub.name.clone()).font(heading(28.0)).color(p.fg))
+                .child(spacer())
+                .child({
+                    let id = sub.id.clone();
+                    round_button("att-detail-edit", "Edit subject", "✎", false, p)
+                        .on_press(move |s: &mut State| s.open_subject_sheet(Some(id.clone()), Then::Nothing))
+                }),
         )
         .child(
             text(format!(

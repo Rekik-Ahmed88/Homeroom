@@ -17,11 +17,14 @@ mod attendance;
 pub mod background;
 mod exams;
 mod homework;
+pub mod manage;
 pub mod model;
 mod os;
 pub mod reminders;
+mod semesters;
 mod settings;
 pub mod study;
+mod subjects;
 mod timetable;
 mod ui;
 
@@ -34,6 +37,7 @@ use rune::{App, AppHandle, AppSpec, Color, Cx, El, LocalTime, Tx, WakeKey, col, 
 use date::Date;
 use exams::ExamForm;
 use homework::Form;
+use subjects::SubjectForm;
 use model::{Data, Filter, Stamp};
 use os::Perm;
 use reminders::{Reminder, Seen};
@@ -122,11 +126,20 @@ pub(crate) struct State {
     exam_sheet: bool,
     eform: Option<ExamForm>,
 
+    // Settings: semester rename draft / delete confirmation, and which wipe is armed
+    sem_rename: Option<rune::TextEdit>,
+    sem_confirm_remove: bool,
+    danger_armed: Option<semesters::Danger>,
+
+    // Subject sheet (opened from Attendance, the forms' subject selects and the empty Timetable)
+    subject_sheet: bool,
+    sform: Option<SubjectForm>,
+
     // Backup (Settings): a validated file waiting for "Replace", the last result (is_error, text),
     // and the data from before the last import.
     import_pending: Option<backup_ui::PendingImport>,
     backup_msg: Option<(bool, String)>,
-    undo: Option<Data>,
+    undo: Option<(&'static str, Data)>,
 
     // Attendance tab: the open subject (`None` = the list), the month shown and the day picked.
     att_subject: Option<String>,
@@ -230,6 +243,11 @@ impl State {
             att_subject: None,
             att_month: today.first_of_month(),
             att_picked: today,
+            sem_rename: None,
+            sem_confirm_remove: false,
+            danger_armed: None,
+            subject_sheet: false,
+            sform: None,
             import_pending: None,
             backup_msg: None,
             undo: None,
@@ -295,7 +313,7 @@ impl State {
     }
 
     fn any_sheet_open(&self) -> bool {
-        self.sheet_open || self.period_sheet || self.exam_sheet
+        self.sheet_open || self.period_sheet || self.exam_sheet || self.subject_sheet
     }
 }
 
@@ -383,6 +401,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(nav_item("nav-settings", "Settings", "⚙", s.tab == Tab::Settings, &p).on_press(|s: &mut State| {
             s.toast = None;
             s.tab = Tab::Settings;
+            s.danger_armed = None;
             os::refresh_permission();
         }));
 
@@ -428,6 +447,11 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     if s.exam_sheet {
         if let Some(f) = &s.eform {
             root = root.child(exams::sheet(s, f, cx, &p));
+        }
+    }
+    if s.subject_sheet {
+        if let Some(f) = &s.sform {
+            root = root.child(subjects::sheet(s, f, cx, &p));
         }
     }
     if let Some(pending) = &s.import_pending {
@@ -521,7 +545,7 @@ pub fn start() {
                 s.perm = Perm::NotAsked;
                 s.data = demo::two_semesters(s.today);
                 s.backup_msg = Some((false, "Imported homeroom-backup-2026-03-11.json: 2 semesters · 8 subjects · 20 classes · 7 homework · 5 exams · 77 attendance marks".into()));
-                s.undo = Some(model::sample(s.today));
+                s.undo = Some(("import", model::sample(s.today)));
             }),
             ("semesters-dark", |s| {
                 s.dark_override = Some(true);
@@ -529,6 +553,36 @@ pub fn start() {
                 s.perm = Perm::NotAsked;
                 s.data = demo::two_semesters(s.today);
                 s.backup_msg = Some((true, "That isn't a Homeroom backup".into()));
+            }),
+            ("subject-new", |s| {
+                s.dark_override = Some(false);
+                s.tab = Tab::Attendance;
+                s.open_subject_sheet(None, subjects::Then::Nothing);
+            }),
+            ("subject-edit-dark", |s| {
+                s.dark_override = Some(true);
+                s.tab = Tab::Attendance;
+                s.open_subject_sheet(Some("sub-math".into()), subjects::Then::Nothing);
+            }),
+            ("subject-error", |s| {
+                s.dark_override = Some(false);
+                s.tab = Tab::Attendance;
+                s.open_subject_sheet(None, subjects::Then::Nothing);
+                s.save_subject();
+            }),
+            ("semesters-edit", |s| {
+                s.dark_override = Some(false);
+                s.tab = Tab::Settings;
+                s.perm = Perm::NotAsked;
+                s.data = demo::two_semesters(s.today);
+                s.sem_confirm_remove = true;
+            }),
+            ("semester-rename-dark", |s| {
+                s.dark_override = Some(true);
+                s.tab = Tab::Settings;
+                s.perm = Perm::NotAsked;
+                s.data = demo::two_semesters(s.today);
+                s.sem_rename = Some(rune::TextEdit::new("Semester 2"));
             }),
             ("import-confirm", |s| {
                 s.dark_override = Some(false);

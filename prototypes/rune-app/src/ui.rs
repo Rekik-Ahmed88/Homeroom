@@ -157,6 +157,7 @@ pub(crate) fn subject_select(
     p: &Pal,
     toggle: impl Fn(&mut State) + 'static,
     pick: impl Fn(&mut State, &str) + Clone + 'static,
+    then: crate::subjects::Then,
 ) -> El {
     let current = data.subject(selected);
     let dot = |c: Option<SubjectColor>| match c {
@@ -205,6 +206,23 @@ pub(crate) fn subject_select(
                     .on_press(move |s: &mut State| pick(s, &id)),
             );
         }
+        // The web select's "New subject…" option.
+        c = c.child(
+            row()
+                .key("subject-new")
+                .role("button")
+                .label("New subject")
+                .focusable(true)
+                .w_full()
+                .h(40.0)
+                .px(12.0)
+                .gap(8.0)
+                .center_y()
+                .radius(8.0)
+                .child(text("+").font(medium(16.0)).color(p.primary))
+                .child(text("New subject…").font(body()).color(p.primary))
+                .on_press(move |s: &mut State| s.open_subject_sheet(None, then)),
+        );
     }
     c
 }
