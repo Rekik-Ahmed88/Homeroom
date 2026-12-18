@@ -257,10 +257,7 @@ Not in it: sync, the app tour, TalkBack testing, a configurable time for the clo
   scheduling, and loading the whole Rust library inside a broadcast receiver of a dead process was too risky to
   ship untested, so the receiver is plain Kotlin that only shows what Rust planned (see "Closed-app reminders").
   The cost: the exchange is a handful of files in the data folder rather than a typed API.
-- **Notification icon:** `rune-notify` falls back to the app icon (or Android's default) for the small icon;
-  I haven't looked at how it renders. Channel: it creates a silent low-importance channel by default, so
-  reminders arrive without sound unless `Notification::sound(true)` is set. For reminders you'd want sound/
-  heads-up; that is a one-line change in `os.rs`.
+- **Notification icon and channel:** the status-bar icon is a white lucide bell (`res/drawable/ic_stat_homeroom.xml`), set for `rune-notify` through `HomeroomActivity.nativeSmallIcon` and used directly by the closed-app receiver. `rune-notify` creates a silent low-importance channel by default, so in-app reminders arrive without sound unless `Notification::sound(true)` is set (a one-line change in `os.rs`); the receiver's own channel (`Background.channel`) is high importance.
 - **`rune-notify` is a separate dependency** (same repo and rev; Rune doesn't re-export it).
 - **Lists/grids aren't virtualized**, and saving writes the whole file on the UI thread: fine at this size.
 - **Round-tripping a real backup is no longer lossy** (it was: semesters and most settings were ignored). The

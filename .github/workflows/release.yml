@@ -96,6 +96,13 @@ jobs:
           git clone --quiet https://github.com/anomalyco/rune "$RUNNER_TEMP/rune"
           git -C "$RUNNER_TEMP/rune" checkout --quiet "$REV"
           cargo install --locked --path "$RUNNER_TEMP/rune/crates/rune-cli"
+      - name: Install appimagetool
+        run: |
+          curl -fsSL -o appimagetool \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool
+          sudo mv appimagetool /usr/local/bin/appimagetool
+          echo "APPIMAGE_EXTRACT_AND_RUN=1" >> "$GITHUB_ENV"   # no FUSE on the runner
       - run: rune bundle --format tar-gz,appimage -o dist
       - uses: actions/upload-artifact@v5
         with:

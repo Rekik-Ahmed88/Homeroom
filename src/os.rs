@@ -91,7 +91,7 @@ mod real {
 #[cfg(not(test))]
 pub(crate) use real::*;
 
-/// The three calls `HomeroomActivity` (android/…/HomeroomActivity.kt) makes into this library.
+/// The four calls `HomeroomActivity` (android/…/HomeroomActivity.kt) makes into this library.
 /// Rune's own Android host never tells `rune-notify` which Activity is live or what the permission
 /// dialog answered, and without the Activity `rune-notify` won't show the dialog at all.
 #[cfg(all(target_os = "android", not(test)))]
@@ -108,6 +108,12 @@ mod android_glue {
     ) {
         // SAFETY: `this` is the calling Activity's local reference on this (the main) thread, or we pass null.
         unsafe { rune_notify::android::set_activity(if live != 0 { this } else { std::ptr::null_mut() }) };
+    }
+
+    /// `HomeroomActivity.nativeSmallIcon(resId)`: the status-bar icon `rune-notify` should use.
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_com_homeroom_app_HomeroomActivity_nativeSmallIcon(_env: *mut c_void, _this: *mut c_void, res_id: i32) {
+        rune_notify::android::set_small_icon(res_id);
     }
 
     /// `HomeroomActivity.nativeOpenRequested()`: a notification shown while the app was closed was

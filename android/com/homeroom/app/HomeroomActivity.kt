@@ -11,12 +11,20 @@ import java.io.File
  *    and what the dialog answered; Rune's own host does neither.
  *  - Closed-app reminders: arm the plan (`Background.kt`) whenever the app is left, and pass a tapped
  *    notification on to the Rust app.
- * The Rust side of the three native calls is in `src/os.rs`.
+ * The Rust side of the native calls is in `src/os.rs`.
  */
 class HomeroomActivity : RuneActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState) // loads the native library
         nativeActivity(true)
+        // A plain white bell for the status bar instead of the (coloured) launcher icon.
+        val icon = Background.smallIcon(this)
+        if (icon != 0) {
+            try {
+                nativeSmallIcon(icon)
+            } catch (e: UnsatisfiedLinkError) {
+            }
+        }
         handleTap(intent)
     }
 
@@ -71,6 +79,7 @@ class HomeroomActivity : RuneActivity() {
     }
 
     private external fun nativeActivity(live: Boolean)
+    private external fun nativeSmallIcon(resId: Int)
     private external fun nativePermissionResult(requestCode: Int, result: Int)
     private external fun nativeOpenRequested()
 }

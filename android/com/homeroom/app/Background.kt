@@ -91,6 +91,9 @@ object Background {
         }
     }
 
+    /** The bell drawable in `res/drawable`, or 0 if it is missing (then Android's default is used). */
+    fun smallIcon(ctx: Context): Int = ctx.resources.getIdentifier("ic_stat_homeroom", "drawable", ctx.packageName)
+
     /** Is the app on screen right now? (Only meaningful while its process is alive.) */
     @Volatile
     var resumed = false
@@ -141,7 +144,7 @@ class ReminderReceiver : BroadcastReceiver() {
             @Suppress("DEPRECATION") android.app.Notification.Builder(ctx)
         }
         val n = builder
-            .setSmallIcon(android.R.drawable.sym_def_app_icon)
+            .setSmallIcon(Background.smallIcon(ctx).takeIf { it != 0 } ?: android.R.drawable.sym_def_app_icon)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(android.app.Notification.BigTextStyle().bigText(body))
