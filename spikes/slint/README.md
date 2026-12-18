@@ -75,7 +75,7 @@ cargo-apk reads `[package.metadata.android]` in `Cargo.toml` (package id, label,
 | 4 | Caret + selection | ✅ |  |
 | 5 | Paste / copy | ✅ |  |
 | 6 | Multi-line Notes | ⚠️ | A touch-drag inside a long Notes cannot scroll it (sheet no longer closes after the scrim fix). |
-| 7 | Back gesture | ⚠️ | Back from the open sheet exits the whole app instead of closing the sheet (Slint doesn't route Back to the app; upstream reports exist for Back handling on Android). |
+| 7 | Back gesture | ✅ | Needs app code: Slint hands Android Back to the app as a key event (`U+F748`) and exits if nothing handles it. A root `FocusScope` closes the sheet on it (400 ms duplicate guard). Phone-verified on the dev build. |
 | 8 | Rotation | ✅ |  |
 | 9 | Hold-to-delete | ✅ |  |
 | 10 | Sheet scrolling | ✅ |  |
@@ -100,4 +100,4 @@ cargo-apk reads `[package.metadata.android]` in `Cargo.toml` (package id, label,
 
 ### Round 6: dev pin is now the default; Back handling
 
-`Cargo.toml` now pins Slint's development head `7f1c0e25da6ae02d5c5dbfedf2e6549d2f90c1a6` (1.20.0-dev, GPL option). Phone result (owner): the **autocorrect duplication is fixed** and long Notes can be scrolled by dragging the cursor (same as NSH). **Back from the sheet still exited the app**, so `ui/app.slint` now wraps the screen in a root `FocusScope` that, while the sheet is open, handles the Back key (Slint delivers Android Back as key text `U+F748`; Escape also works on desktop), closes the sheet and returns `accept`. A 400 ms guard swallows a second Back event (upstream reports Android 16+ can deliver one gesture twice). The status line reads *Sheet closed by: Back* when the handler fires. Verified on desktop with Escape; phone retest pending.
+`Cargo.toml` now pins Slint's development head `7f1c0e25da6ae02d5c5dbfedf2e6549d2f90c1a6` (1.20.0-dev, GPL option). Phone result (owner): the **autocorrect duplication is fixed** and long Notes can be scrolled by dragging the cursor (same as NSH). **Back from the sheet still exited the app**, so `ui/app.slint` now wraps the screen in a root `FocusScope` that, while the sheet is open, handles the Back key (Slint delivers Android Back as key text `U+F748`; Escape also works on desktop), closes the sheet and returns `accept`. A 400 ms guard swallows a second Back event (upstream reports Android 16+ can deliver one gesture twice). The status line reads *Sheet closed by: Back* when the handler fires. Verified on desktop with Escape and **on the phone (owner): Back now closes the sheet.**

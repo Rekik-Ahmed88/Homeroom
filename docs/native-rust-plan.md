@@ -92,7 +92,7 @@ Details and per-check notes: [`spikes/README.md`](../spikes/README.md) and each 
 |---|---|---|---|---|---|---|
 | Rune | ✅ | ✅ | ✅ | ✅ (after tap-through fix) | ✅ (after upstream fix, pin bump) | 45.7 MB APK; pre-release framework |
 | NSH | ⚠️ page scrolls but field still under keyboard | ✅ | ✅ | ✅ | ✅ | long Notes only scrolls via cursor handle |
-| Slint | ✅ | ❌ autocorrect duplicates composing text | ✅ | ⚠️ exits the app | ✅ | no touch-scroll in long Notes; needed a libc++ shim to launch |
+| Slint (dev head) | ✅ | ✅ (1.19.1 duplicated text; fixed on dev) | ✅ | ✅ (needs an app-side Back handler) | ✅ | no touch-scroll in long Notes (cursor-drag works); needs NDK r30 and a git pin of Slint |
 | Dioxus (Blitz) | ❌ | ❌ | ❌ | ⚠️ | ✅ | text input on Android not usable yet |
 
 Both Rune and NSH had one launch/rotation bug each that came from my build setup or an older pinned revision rather than the app code; the Slint launch crash was an NDK/Skia mismatch. Not yet tested on any phone: TalkBack, desktop builds, any real app code (all four are one-screen spikes).
