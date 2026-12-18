@@ -444,6 +444,10 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let mut p = pal(dark);
     let [top, right, bottom, left] = cx.safe_area();
     p.clear = nav_clear(bottom);
+    if s.tab == Tab::Settings {
+        // The window doesn't resize for the keyboard: leave room under the last field to scroll it up.
+        p.clear += cx.keyboard_inset();
+    }
 
     let content = match s.tab {
         Tab::Today => today::screen(s, &p),
@@ -710,7 +714,7 @@ pub fn start() {
                 s.perm = Perm::NotAsked;
                 s.sync.host = Some(sync_net::HostInfo { code: "K7QM-3WTE".into(), addrs: vec!["192.168.1.24:8787".into()] });
                 s.sync.host_conns = 1;
-                s.sync.cfg.hosting = true;
+                s.sync.opened = true; // a scene must not open sockets or write sync.json
                 s.sync.cfg.last_sync = Some(wall_ms());
             }),
             ("sync-choice-dark", |s| {
@@ -720,6 +724,7 @@ pub fn start() {
                 let mut other = s.data.clone();
                 other.homework.truncate(2);
                 s.sync.cfg.guest = Some(sync::GuestLink { addr: "192.168.1.24:8787".into(), id: String::new(), key: String::new() });
+                s.sync.opened = true;
                 s.sync.guest_up = true;
                 s.sync.prompt = Some(sync::Prompt { remote: Some(other), until: i64::MAX });
             }),
@@ -728,6 +733,7 @@ pub fn start() {
                 s.tab = Tab::Settings;
                 s.perm = Perm::NotAsked;
                 s.sync.cfg.guest = Some(sync::GuestLink { addr: "192.168.1.24:8787".into(), id: String::new(), key: String::new() });
+                s.sync.opened = true;
                 s.sync.guest_up = true;
                 s.sync.cfg.last_sync = Some(wall_ms());
                 s.sync.error = Some("Couldn't reach the other device".into());

@@ -119,7 +119,7 @@ pub(crate) struct Link {
     pub prompt: Option<Prompt>,
     /// When the next debounced push goes out.
     pub push_due: Option<i64>,
-    opened: bool,
+    pub(crate) opened: bool,
     /// The join form.
     pub addr_in: TextEdit,
     pub code_in: TextEdit,
@@ -207,8 +207,24 @@ fn sender(net: &Arc<Net>, rx: Receiver<Out>, done: &Sender<Done>) {
     for Out { payload, link, manual } in rx {
         let mut sent = net.host_send(&payload) > 0;
         let mut epoch = None;
+        let mut error = None;
         if let Some(l) = link {
-            if net.send(&payload).is_ok() {
+            if manual {
+                // "Sync now" must prove the link: after a Wi-Fi change an old connection can look
+                // fine while writes vanish, so dial afresh (no cooldown) and send over that.
+                net.close();
+                match connect_known(net, &l) {
+                    Ok(c) => {
+                        last_fail = None;
+                        epoch = Some(c.epoch);
+                        sent |= net.send(&payload).is_ok();
+                    }
+                    Err(e) => {
+                        last_fail = Some(Instant::now());
+                        error = Some(e);
+                    }
+                }
+            } else if net.send(&payload).is_ok() {
                 sent = true;
             } else if last_fail.is_none_or(|t| t.elapsed() > RECONNECT_COOLDOWN) {
                 match connect_known(net, &l) {
@@ -221,7 +237,7 @@ fn sender(net: &Arc<Net>, rx: Receiver<Out>, done: &Sender<Done>) {
                 }
             }
         }
-        let _ = done.send(Box::new(move |s: &mut State| s.sync_delivered(manual, sent, epoch)));
+        let _ = done.send(Box::new(move |s: &mut State| s.sync_delivered(manual, sent, epoch, error)));
         wake();
     }
 }
@@ -339,7 +355,7 @@ impl State {
         self.sync_deliver_data("push", false);
     }
 
-    pub(crate) fn sync_delivered(&mut self, manual: bool, sent: bool, epoch: Option<u64>) {
+    pub(crate) fn sync_delivered(&mut self, manual: bool, sent: bool, epoch: Option<u64>, error: Option<String>) {
         if let Some(e) = epoch {
             self.sync.guest_up = true;
             self.sync.guest_epoch = e;
@@ -349,7 +365,7 @@ impl State {
             if sent {
                 self.toast = Some("Synced".into());
             } else {
-                self.sync.error = Some("Couldn't reach the other device".into());
+                self.sync.error = Some(error.unwrap_or_else(|| "Couldn't reach the other device".into()));
             }
         }
         if sent {
@@ -802,6 +818,20 @@ mod tests {
     }
 
     #[test]
+    fn sync_now_dials_afresh_and_only_then_says_synced() {
+        let (mut a, mut b) = two_devices();
+        join_keeping_both(&mut a, &mut b);
+        let epoch = b.sync.guest_epoch;
+        b.toast = None;
+        b.sync_now();
+        pump(&mut a, &mut b, |_, b| b.sync.busy.is_none());
+        assert_eq!(b.toast.as_deref(), Some("Synced"));
+        assert!(b.sync.guest_epoch > epoch, "a new connection, not the old one");
+        assert!(b.sync.error.is_none());
+        a.sync_host_stop();
+    }
+
+    #[test]
     fn a_dropped_link_is_redialled_for_the_next_edit() {
         let (mut a, mut b) = two_devices();
         join_keeping_both(&mut a, &mut b);
@@ -834,7 +864,7 @@ mod tests {
         pump(&mut a, &mut b, |_, b| !b.sync.guest_up);
         b.sync_now();
         pump(&mut a, &mut b, |_, b| b.sync.busy.is_none());
-        assert!(b.sync.error.is_some(), "the host no longer knows this guest");
+        assert_eq!(b.sync.error.as_deref(), Some("That device isn't paired with this one"), "the real reason is shown");
         b.sync_unpair();
         assert!(b.sync.cfg.guest.is_none());
         a.sync_host_stop();

@@ -190,19 +190,43 @@ fn tcp_connect(addr: &str) -> Result<TcpStream, String> {
     Ok(stream)
 }
 
+/// How likely an interface is the one the other device can reach: Wi-Fi, hotspot and Ethernet first,
+/// then anything unknown, then mobile data, VPNs and container bridges.
+fn interface_rank(name: &str) -> u8 {
+    let n = name.to_ascii_lowercase();
+    let starts = |ps: &[&str]| ps.iter().any(|p| n.starts_with(p));
+    if starts(&["wlan", "wl", "swlan", "ap", "en", "eth", "eno", "wifi"]) {
+        0
+    } else if starts(&["rmnet", "ccmni", "ppp", "tun", "tap", "wg", "docker", "veth", "br-", "virbr", "vmnet", "tailscale", "dummy"]) {
+        2
+    } else {
+        1
+    }
+}
+
+/// `ip:port` for each usable address, best candidates first.
+fn rank_addrs(found: Vec<(String, Ipv4Addr)>, port: u16) -> Vec<String> {
+    let mut v: Vec<(u8, Ipv4Addr)> = found
+        .into_iter()
+        .filter(|(_, ip)| !ip.is_loopback() && !ip.is_link_local() && !ip.is_unspecified())
+        .map(|(name, ip)| (interface_rank(&name), ip))
+        .collect();
+    v.sort();
+    v.dedup();
+    v.into_iter().map(|(_, ip)| format!("{ip}:{port}")).collect()
+}
+
 /// Best-effort LAN addresses of this device as `ip:port`.
 fn local_addrs(port: u16) -> Vec<String> {
-    let mut out: Vec<String> = if_addrs::get_if_addrs()
+    let found = if_addrs::get_if_addrs()
         .unwrap_or_default()
         .into_iter()
         .filter_map(|i| match i.addr {
-            if_addrs::IfAddr::V4(v4) if !v4.ip.is_loopback() && !v4.ip.is_link_local() => Some(format!("{}:{port}", v4.ip)),
+            if_addrs::IfAddr::V4(v4) => Some((i.name, v4.ip)),
             _ => None,
         })
         .collect();
-    out.sort();
-    out.dedup();
-    out
+    rank_addrs(found, port)
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -615,6 +639,20 @@ mod tests {
         assert!(c.chars().filter(|c| *c != '-').all(|c| CODE_CHARS.contains(&(c as u8))));
         assert_eq!(norm_code("abcd-ef gh"), "ABCDEFGH");
         assert_ne!(gen_code(), gen_code());
+    }
+
+    #[test]
+    fn wifi_addresses_come_before_mobile_data_and_containers() {
+        let ip = |s: &str| s.parse::<Ipv4Addr>().unwrap();
+        let found = vec![
+            ("rmnet_data1".to_string(), ip("10.44.3.9")),
+            ("docker0".to_string(), ip("172.17.0.1")),
+            ("lo".to_string(), ip("127.0.0.1")),
+            ("wlan0".to_string(), ip("192.168.1.24")),
+            ("eth0".to_string(), ip("192.168.1.30")),
+            ("wlan0".to_string(), ip("169.254.3.3")),
+        ];
+        assert_eq!(rank_addrs(found, 8787), ["192.168.1.24:8787", "192.168.1.30:8787", "10.44.3.9:8787", "172.17.0.1:8787"]);
     }
 
     #[test]
