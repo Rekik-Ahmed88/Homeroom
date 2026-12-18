@@ -67,7 +67,8 @@ fn ring(percent: Option<u32>, tone: Color, p: &Pal) -> El {
 }
 
 fn list(s: &State, p: &Pal) -> El {
-    let overall = stats(&s.data.attendance, None).percent;
+    let marks = s.data.attendance_in_scope();
+    let overall = stats(marks.iter().copied(), None).percent;
     let mut c = col()
         .key("att-list")
         .w_full()
@@ -77,12 +78,12 @@ fn list(s: &State, p: &Pal) -> El {
         .scroll(ScrollSpec { stick_bottom: false })
         .gap(8.0)
         .pb(24.0);
-    for sub in &s.data.subjects {
-        let st = stats(&s.data.attendance, Some(&sub.id));
+    for sub in s.data.subjects_in_scope() {
+        let st = stats(marks.iter().copied(), Some(&sub.id));
         let target = sub.attendance_target;
         let below = st.percent.is_some_and(|v| v < target);
         let skips = remaining_skips(&st, target);
-        let has_class = s.data.periods.iter().any(|x| x.subject_id == sub.id);
+        let has_class = s.data.periods_in_scope().iter().any(|x| x.subject_id == sub.id);
         let tone = if below { p.danger } else { p.success };
 
         let summary = if st.counted == 0 {
@@ -190,8 +191,8 @@ fn mark_dot(status: AttendanceStatus, picked: bool, p: &Pal) -> Color {
 
 fn detail(s: &State, subject_id: &str, p: &Pal) -> El {
     let Some(sub) = s.data.subject(subject_id) else { return list(s, p) };
-    let st = stats(&s.data.attendance, Some(subject_id));
-    let class_days: Vec<u8> = s.data.periods.iter().filter(|x| x.subject_id == subject_id).map(|x| x.day).collect();
+    let st = stats(s.data.attendance_in_scope(), Some(subject_id));
+    let class_days: Vec<u8> = s.data.periods_in_scope().into_iter().filter(|x| x.subject_id == subject_id).map(|x| x.day).collect();
     let on_timetable = |d: Date| class_days.contains(&(d.weekday() as u8));
 
     let back = row()
@@ -399,11 +400,11 @@ fn detail(s: &State, subject_id: &str, p: &Pal) -> El {
 }
 
 pub(crate) fn screen(s: &State, p: &Pal) -> El {
-    if s.data.subjects.is_empty() {
+    if s.data.subjects_in_scope().is_empty() {
         return empty(p);
     }
     match &s.att_subject {
-        Some(id) if s.data.subject(id).is_some() => detail(s, id, p),
+        Some(id) if s.data.in_scope(id) => detail(s, id, p),
         _ => list(s, p),
     }
 }

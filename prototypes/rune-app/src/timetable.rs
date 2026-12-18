@@ -40,7 +40,7 @@ impl State {
             self.pform = Some(PeriodForm {
                 subject_id: p
                     .map(|p| p.subject_id.clone())
-                    .or_else(|| self.data.subjects.first().map(|s| s.id.clone()))
+                    .or_else(|| self.data.subjects_in_scope().first().map(|s| s.id.clone()))
                     .unwrap_or_default(),
                 day: p.map_or(day, |p| p.day),
                 start: p.map_or(9 * 60, |p| crate::model::parse_minutes(&p.start)),
@@ -174,7 +174,7 @@ pub(crate) fn screen(s: &State, p: &Pal) -> El {
         .gap(12.0)
         .child(el().px(8.0).child(header));
 
-    if s.data.periods.is_empty() {
+    if s.data.periods_in_scope().is_empty() {
         return root.child(
             col()
                 .key("tt-empty")
@@ -185,7 +185,7 @@ pub(crate) fn screen(s: &State, p: &Pal) -> El {
                 .child(text("Build your week").font(heading(22.0)).color(p.fg))
                 .child(text("Drop classes onto each day.").font(body()).color(p.muted))
                 .child(el().h(8.0))
-                .child(if s.data.subjects.is_empty() {
+                .child(if s.data.subjects_in_scope().is_empty() {
                     text("Add a subject first (not in this prototype).").font(small()).color(p.muted)
                 } else {
                     button("tt-empty-add".into(), "Add a class", true, p).grow(0.0).px(20.0).on_press(add_for(0))

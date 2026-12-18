@@ -1,4 +1,4 @@
-# Prototype: Homeroom screens in Rune (Homework, Timetable, Exams, Attendance, Reminders)
+# Prototype: Homeroom screens in Rune (Homework, Timetable, Exams, Attendance, Reminders, Backup import/export)
 
 Real screens of the web app rebuilt in Rune, in one app with a bottom bar, on the same pinned Rune
 rev as `../../spikes/rune`. One crate for desktop and Android. Android package id:
@@ -11,6 +11,7 @@ rev as `../../spikes/rune`. One crate for desktop and Android. Android package i
 - **Exams** (`src/exams.rs`, `src/study.rs`): `src/routes/exams.tsx`, `exam-card.tsx`, `exam-form.tsx`. Phone-tested by the owner: all checks pass.
 - **Attendance** (`src/attendance.rs`, `src/study.rs`): `src/routes/attendance.tsx`, `attendance-mark.tsx`. Phone-tested by the owner: all checks pass.
 - **Closed-app reminders** (`src/background.rs`, `android/…/Background.kt`): no web equivalent (the web app only reminds while open). Phone-tested by the owner: all checks pass.
+- **Backup import / export and semesters** (`src/backup.rs`, `src/backup_ui.rs`): `src/lib/backup.ts`, `semesters.ts`, `settings/backup-section.tsx`, `semester-section.tsx`. **Not phone-tested yet** (see "Try on the phone (Import / export)").
 
 ## Homework
 
@@ -120,23 +121,73 @@ Android forgets alarms on reboot and app updates.
   Samsung's "Sleeping apps" / "Deep sleeping apps" and similar vendor battery settings can also stop delivery;
   check there first if the test doesn't arrive.
 
+## Backup import / export and semesters
+
+The question this answers: can a Rust port take over from the web app **without losing anything**? Everything the
+web app stores now round-trips through this app, and the web app's own parser accepts what this app writes.
+
+**What changed in the model.** `Data` is now the web app's whole `AppData`: `semesters`, `activeSemesterId`, `rev`,
+every setting (`studentName`, `theme`, `sampleBannerDismissed` as well as the reminder ones), and each subject's
+`semesterId`. Anything this build doesn't know (a field a newer web app adds) is kept in an `extra` map on `Data`,
+`Settings` and every record and written back, so an export doesn't drop it. `src/backup.rs` is a port of
+`parseBackup` / `serializeBackup` / `applyBackup`:
+
+- **Reading** checks the same things in the same order with the same messages as the web app (`That file isn't
+  valid JSON`, `That isn't a Homeroom backup`, `Unsupported backup version (N)`, `Backup is missing "homework"`, …)
+  *before* deserializing. This matters: with the lenient `serde(default)` the earlier code used, a truncated file
+  with no `homework` array would have imported as "no homework" and wiped the real data on Replace.
+  A record that doesn't fit (`"priority": "urgent"`) is an error too, never a silent default.
+- **Replacing** (`applyBackup`): the backup becomes the data; ids the backup doesn't carry are tombstoned (latest time
+  per id kept, the backup's own tombstones kept), and `rev = max(now, backup rev, current rev)`. Every save also
+  bumps `rev` (the web store does), so an export says when the data last changed.
+- **Exporting** writes `{format, version: 1, exportedAt, data}` pretty-printed, default name
+  `homeroom-backup-YYYY-MM-DD.json` (UTC date, like `toISOString`). The *whole* database goes out, every semester.
+
+**Semesters.** Subjects own a semester; periods, homework, exams and attendance follow through `subjectId`. Every
+screen and both reminder engines (in-app and the closed-app plan) now see only the active semester, as in
+`src/lib/semesters.ts`; without this a multi-semester backup would schedule alarms for last term's classes. Settings has
+a **Semester** card with one chip per semester to switch. (Adding or renaming a semester isn't built.) A data file
+from an earlier build of this prototype, which has no semesters, gets "Semester 1" on load, as the web migration does.
+
+**The UI** (Settings, top): *Export…* and *Import…* open the system file picker. Import is two steps like the web
+app's: read and validate (nothing changes; errors show in red), then a dialog naming the backup's date and counts
+next to this device's counts, with **Replace** and **Cancel** (Back also cancels). Replace keeps the previous data as
+`homework.before-import.json` beside the data file and offers **Undo import** until the app is closed.
+After a replace, open sheets and filters that name old ids are closed.
+
+**Picking files (Rune).** `Tx::pick_file` / `Tx::pick_save_file` deliver a `FileHandle` rather than a path, which is
+what makes Android work: Rune routes them to the system document picker (`ACTION_OPEN_DOCUMENT` /
+`ACTION_CREATE_DOCUMENT`) and reads/writes the chosen `content://` file through a file descriptor, so no storage
+permission is needed. On Android the open dialog has no file-type filter, because Android greys out files whose MIME
+type isn't the filter's and a backup saved by another app is often `application/octet-stream`. On desktop, native
+dialogs (XDG portal / NSOpenPanel / `IFileDialog`) are behind a cargo feature: `cargo run --features native-dialogs`.
+They are off by default because with the feature on Rune's headless test runtime answers dialog requests itself.
+
+**Deviations from the web app:** Replace is a tap on a red button inside a dialog, not a hold; the backup's date is
+shown in UTC, not local time; there is an Undo; no "start fresh" / "load sample" (not in the prototype).
+
+**Not modelled but preserved:** the profile name, theme and "sample banner dismissed" aren't shown or editable here
+(there is no theme switch yet), but they survive import → use → export.
+
 ## Shared
 
 - Persistence: JSON file in the app's data dir (`rune::dirs`), written after every change.
-- Reads the web app's data: a `backup.json` (a `homeroom-backup` export) next to the data file is imported on
-  first launch; JSON is the web app's shape (camelCase), including `periods`, subject `courseCode`/`teacher`.
+- Reads the web app's data: Settings → Import…, or a `backup.json` (a `homeroom-backup` export) next to the data
+  file on first launch; JSON is the web app's shape (camelCase). A data file that can't be read is set aside as
+  `homework.unreadable.json` instead of being replaced by the sample on the next save.
 - Light / dark follows the system. Time zone: today and the clock come from Rune's `LocalTime` (OS zone;
   `localtime_r`, which on Android is bionic's), not UTC. Verified on the phone: the now-line matches the clock.
 - Timers: Rune's `poll` hook with keyed wakes drives the now-line (every 30 s, and across midnight) and the
   snackbar (auto-dismiss after 3 s), so nothing polls while idle.
 
-Not in it: the Today tab, semesters, "new subject…" and subject editing, sync, app tour, list animations,
+Not in it: the Today tab, adding/renaming semesters, "new subject…" and subject editing, sync, app tour, list animations,
 TalkBack work, a configurable time for the closed-app homework/exam reminders.
 
 ## Layout of the code
 
 - `src/date.rs`, `src/model.rs`: pure logic (dates, store operations, grouping, timetable selectors, overlap,
-  backup import, sample data). No UI dependency.
+  semester scoping, sample data). No UI dependency. `src/backup.rs`: backup parse / apply / export (pure, tested);
+  `src/backup_ui.rs`: the Settings cards, the import dialog and the file-picker calls.
 - `src/reminders.rs`: reminder rules and settings (pure, tested). `src/study.rs`: exam and attendance rules (pure, tested). `src/background.rs`: the closed-app plan (pure, tested).
 - `src/ui.rs`: palette and shared widgets (button, chip, badge, switch, subject select, steppers).
 - `src/homework.rs`, `src/timetable.rs`, `src/exams.rs`, `src/attendance.rs`, `src/settings.rs`: one screen each (view + its state methods); `settings.rs` also holds the reminder runner.
@@ -149,7 +200,8 @@ TalkBack work, a configurable time for the closed-app homework/exam reminders.
 
 | | status |
 |---|---|
-| `cargo test --lib` | ✅ 85/85 (about 35 pure-logic tests; the rest UI through the headless runtime: homework, timetable, exams, attendance incl. the Back gesture, reminders, the closed-app plan files, the five tabs) |
+| `cargo test --lib` | ✅ 98/98 (+1 ignored dump helper). Pure logic plus UI through the headless runtime: homework, timetable, exams, attendance incl. the Back gesture, reminders, the closed-app plan files, the five tabs, and for import: a real web backup round-trips field for field, every parse error message, replace/tombstone/`rev` rules, semester scoping incl. reminders, the confirm dialog (Cancel, Back, Replace, Undo), an export read back, a file from the previous build, an unreadable data file |
+| The web app's own `parseBackup` on this build's exports | ✅ ran the real `src/lib/backup.ts` parser (imports stubbed) on three exports: a re-export of the web backup, the same after a Replace, and the prototype's sample. All accepted with the right counts |
 | Headless render (scenes incl. exams, exam-edit, attendance, attendance-detail, settings) | ✅ looked at; see `shots/` |
 | `rune android build --release --abi arm64-v8a` | ✅ APK built. Checked without a device: the three `Java_…` symbols are exported, `Background`/`ReminderReceiver`/`BootReceiver` are in the dex, the manifest lists both receivers and the alarm/boot permissions |
 | Homework on a phone (owner, SM-S938B) | ✅ "works flawlessly, renders perfectly, very responsive" |
@@ -157,7 +209,8 @@ TalkBack work, a configurable time for the closed-app homework/exam reminders.
 | Reminders on a phone, build 1 (owner, SM-S938B) | Passed: test notification, tap to open, homework reminders, bell, master switch off/on, closed-app (nothing, as expected). **Failed:** the Enable button never showed Android's permission dialog (turning it on in system settings worked); a class reminder never showed (no toast, no notification) |
 | Reminders, build 2 (owner, SM-S938B) | ✅ Permission dialog now appears; Allow → "On", Deny → "Blocked in system settings". Class reminder works (build 1's miss was the tester looking at Monday instead of the current day, not a bug). Closed-app delivery still not covered by design |
 | Exams, Attendance, closed-app reminders on a phone (owner, SM-S938B) | ✅ "all tests pass" on the new build: the Exams, Attendance (incl. Back inside a subject) and Closed-app reminders checklists, with the alarm → receiver → notification → tap path running on the device. Per-step details weren't reported |
-| Real desktop window | ❌ not run (no GPU/display here) |
+| Import / export on a phone | ❌ **not tested yet.** Everything above the file picker is tested; the Android document picker path (`ACTION_OPEN_DOCUMENT` → file descriptor read, `ACTION_CREATE_DOCUMENT` → write) is Rune's and has not run on a device by me. The APK was built and checked statically only |
+| Real desktop window / desktop file dialogs | ❌ not run (no GPU/display or portal here) |
 
 ![timetable](shots/timetable.png) ![class](shots/class-edit.png) ![settings](shots/settings.png)
 
@@ -196,8 +249,23 @@ TalkBack work, a configurable time for the closed-app homework/exam reminders.
   heads-up; that is a one-line change in `os.rs`.
 - **`rune-notify` is a separate dependency** (same repo and rev; Rune doesn't re-export it).
 - **Lists/grids aren't virtualized**, and saving writes the whole file on the UI thread: fine at this size.
-- **Round-tripping a real backup is still lossy**: exams and attendance are read now, but semesters and most
-  settings are ignored, so this prototype writes its own file and never overwrites a backup.
+- **Round-tripping a real backup is no longer lossy** (it was: semesters and most settings were ignored). The
+  round-trip test compares the exported `data` with what the web app wrote, as JSON, field for field. Numbers are
+  compared as numbers: serde prints `50.0` where JS prints `50`, which is the same value to every reader.
+- **Two existing bugs found while doing this, both fixed.** (1) `enable_all_reminders` rebuilt the whole settings
+  object, which would have reset the profile name and theme the moment reminders were switched on; it now sets the
+  four reminder fields and leaves the rest (the web store spreads `...s.settings`). (2) `load()` replaced a data file
+  it couldn't parse with the sample, which the next save then overwrote for good; it is now renamed to
+  `homework.unreadable.json` first. The earlier "give old files their sample exams" migration is gone too: with
+  import it could have added sample records to a real backup that has no exams.
+- **Records whose subject has no semester are invisible**, as in the web app (the filter is "subject's semester is the
+  active one"). Import keeps them, so they would still be in an export, just not shown. Not a regression, but a real
+  port should probably repair or surface them.
+- **Rune's headless test runtime and `native-file-dialog`:** with the feature on, dialog requests are answered by the
+  (absent) native presenter instead of staying pending for `resolve_file_dialog_handle`, so tests only work with it off.
+  Hence the opt-in cargo feature rather than a target-specific default.
+- **Android's picker and file types:** passing a `json` filter would make Rune ask for `application/json` only, which
+  can grey out a perfectly good backup. The Android open dialog is therefore unfiltered (checklist step 3 checks this).
 
 ## Run it
 
@@ -206,12 +274,35 @@ cd prototypes/rune-app
 cargo run                                          # desktop window
 RUNE_DIRS_ROOT=/tmp/hr cargo run -- --scene timetable --snap /tmp/tt.png   # headless
 cargo test --lib
+cargo run --features native-dialogs                 # desktop: native Import/Export dialogs
 rune android build --release --abi arm64-v8a       # toolchain: ../../spikes/rune/README.md
 ```
 
 `RUNE_DIRS_ROOT=<dir>` moves the data file (`<dir>/data/com.homeroom.proto.rune/homework.json`). On a first
 launch with no file the app shows sample data (dates relative to today). Headless scenes replace the clock with
 the real one, so the now-line only shows when the real time is inside the grid's hours.
+
+## Try on the phone (Import / export)
+
+**Safety first:** do all of this in the *prototype* only. Never import a file into the real Homeroom app while
+testing: Replace overwrites that app's data (that is exactly what this prototype's Replace does to its own sample data).
+
+1. In the **real web/Tauri app**, Settings → Export, and note where the file went (Downloads?).
+2. Prototype → Settings (top of the screen): a **Semester** card and a **Backup** card with Export… and Import….
+3. Import… → the system picker opens. Can you select the web export (nothing greyed out)? Pick it.
+4. A dialog "Replace this device's data?" names the backup's date and lists counts for the backup and for this
+   device. Do the backup's counts match what the web app has for *all* semesters? Back (or Cancel) closes it and nothing changed.
+5. Import… again → **Replace**. A green line says what was imported; **Undo import** appears.
+6. Semester chips: if the backup has several semesters you now see one per semester. Compare the active one with the
+   web app: Homework (open/done), Timetable, Exams (average), Attendance (percentages). Switch chips: every screen follows.
+7. Export… → the save dialog suggests `homeroom-backup-<today>.json`. Save it somewhere you can find. A green "Saved …" line appears.
+8. Please send me **both files** (the web app's export from step 1 and the prototype's from step 7): I compare them
+   field by field; they should be the same data except `exportedAt`, `rev` and tombstones.
+9. Undo import → your earlier prototype data is back (the sample, if you hadn't changed anything).
+10. Import… → pick something that isn't a backup (a photo, a PDF, any JSON file): a red message, nothing changes.
+11. Replace again, close the app fully, reopen: the data and the active semester are still there.
+12. Optional: turn reminders on after an import; Settings → "When the app is closed" should list only the active
+    semester's classes and the homework/exams of it.
 
 ## Try on the phone (Exams)
 

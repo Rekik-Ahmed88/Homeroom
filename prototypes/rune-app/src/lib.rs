@@ -10,6 +10,8 @@
 
 #![deny(unsafe_code)]
 
+pub mod backup;
+mod backup_ui;
 pub mod date;
 mod attendance;
 pub mod background;
@@ -120,6 +122,12 @@ pub(crate) struct State {
     exam_sheet: bool,
     eform: Option<ExamForm>,
 
+    // Backup (Settings): a validated file waiting for "Replace", the last result (is_error, text),
+    // and the data from before the last import.
+    import_pending: Option<backup_ui::PendingImport>,
+    backup_msg: Option<(bool, String)>,
+    undo: Option<Data>,
+
     // Attendance tab: the open subject (`None` = the list), the month shown and the day picked.
     att_subject: Option<String>,
     att_month: Date,
@@ -152,9 +160,7 @@ impl Default for State {
     fn default() -> Self {
         let (today, now_min) = local_now();
         let path = rune::dirs::AppDirs::new(APP_ID).map(|d| d.data().join("homework.json"));
-        let mut data = path.as_deref().and_then(load).unwrap_or_else(|| model::sample(today));
-        // A file saved before exams and attendance existed: give the sample data its sample exams/marks.
-        data.seed_sample_extras(today);
+        let data = path.as_deref().and_then(load).unwrap_or_else(|| model::sample(today));
         let seen = path
             .as_ref()
             .and_then(|p| std::fs::read_to_string(p.with_file_name("reminders-seen.json")).ok())
@@ -168,12 +174,24 @@ impl Default for State {
 }
 
 /// Own file first; else a `backup.json` (a web-app backup) next to it; else nothing (first launch).
+/// A data file that exists but can't be read is set aside as `homework.unreadable.json` rather than
+/// silently replaced by the sample on the next save.
 fn load(path: &std::path::Path) -> Option<Data> {
-    if let Ok(text) = std::fs::read_to_string(path) {
-        return Data::from_json(&text).ok();
-    }
-    let backup = std::fs::read_to_string(path.with_file_name("backup.json")).ok()?;
-    Data::from_backup(&backup).ok()
+    let mut data = if let Ok(text) = std::fs::read_to_string(path) {
+        match Data::from_json(&text) {
+            Ok(d) => d,
+            Err(_) => {
+                let _ = std::fs::rename(path, path.with_file_name("homework.unreadable.json"));
+                return None;
+            }
+        }
+    } else {
+        let backup = std::fs::read_to_string(path.with_file_name("backup.json")).ok()?;
+        backup::parse(&backup).ok()?.data
+    };
+    // A file from an earlier build has no semesters yet.
+    data.normalize();
+    Some(data)
 }
 
 impl State {
@@ -212,6 +230,9 @@ impl State {
             att_subject: None,
             att_month: today.first_of_month(),
             att_picked: today,
+            import_pending: None,
+            backup_msg: None,
+            undo: None,
         }
     }
 
@@ -222,6 +243,9 @@ impl State {
 
     /// Writes the data after a change. Synchronous on the UI thread: the file is a few KB.
     fn persist(&mut self) {
+        // Every modification bumps `rev`, as the web app's store does, so an export says when the
+        // data last changed and a sync can prefer the newer copy.
+        self.data.rev = self.data.rev.max(wall_ms());
         let Some(path) = self.path.clone() else { return };
         let write = || -> std::io::Result<()> {
             if let Some(dir) = path.parent() {
@@ -376,7 +400,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let mut root = el().key("root").w_full().h_full().fill(p.bg).child(page);
 
     // The class FAB floats over the grid, above the bar.
-    if s.tab == Tab::Timetable && !s.data.periods.is_empty() {
+    if s.tab == Tab::Timetable && !s.data.periods_in_scope().is_empty() {
         root = root.child(
             el().key("tt-add")
                 .role("button")
@@ -406,6 +430,9 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             root = root.child(exams::sheet(s, f, cx, &p));
         }
     }
+    if let Some(pending) = &s.import_pending {
+        root = root.child(backup_ui::dialog(s, pending, cx, &p));
+    }
     if let Some(msg) = &s.toast {
         // Above the bar normally; above the keyboard/footer when a sheet is open.
         let inset = if s.any_sheet_open() { bottom.max(cx.keyboard_inset()) + 88.0 } else { NAV_H + bottom };
@@ -427,6 +454,22 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
 }
 
 // ---------------------------------------------------------------- entry
+
+/// Data for the screenshot scenes only.
+mod demo {
+    use crate::date::Date;
+    use crate::model::{self, Data, Extra, Semester};
+
+    /// The sample plus a second, older semester with one subject, so the switcher has something to switch.
+    pub fn two_semesters(today: Date) -> Data {
+        let mut d = model::sample(today);
+        d.semesters.push(Semester { id: "sem-old".into(), name: "Autumn".into(), extra: Extra::new() });
+        let mut art = d.subjects[0].clone();
+        (art.id, art.name, art.course_code, art.semester_id) = ("sub-art".into(), "Art".into(), "ART-101".into(), "sem-old".into());
+        d.subjects.push(art);
+        d
+    }
+}
 
 pub fn start() {
     let app = App::new(AppSpec::<State> {
@@ -471,6 +514,43 @@ pub fn start() {
                 s.dark_override = Some(false);
                 s.tab = Tab::Settings;
                 s.perm = Perm::NotAsked;
+            }),
+            ("semesters", |s| {
+                s.dark_override = Some(false);
+                s.tab = Tab::Settings;
+                s.perm = Perm::NotAsked;
+                s.data = demo::two_semesters(s.today);
+                s.backup_msg = Some((false, "Imported homeroom-backup-2026-03-11.json: 2 semesters · 8 subjects · 20 classes · 7 homework · 5 exams · 77 attendance marks".into()));
+                s.undo = Some(model::sample(s.today));
+            }),
+            ("semesters-dark", |s| {
+                s.dark_override = Some(true);
+                s.tab = Tab::Settings;
+                s.perm = Perm::NotAsked;
+                s.data = demo::two_semesters(s.today);
+                s.backup_msg = Some((true, "That isn't a Homeroom backup".into()));
+            }),
+            ("import-confirm", |s| {
+                s.dark_override = Some(false);
+                s.tab = Tab::Settings;
+                s.perm = Perm::NotAsked;
+                let incoming = demo::two_semesters(s.today);
+                let text = backup::export(&incoming, 1_773_223_200_000);
+                s.import_pending = Some(backup_ui::PendingImport {
+                    name: "homeroom-backup-2026-03-11.json".into(),
+                    parsed: backup::parse(&text).expect("the demo exports a valid backup"),
+                });
+            }),
+            ("import-confirm-dark", |s| {
+                s.dark_override = Some(true);
+                s.tab = Tab::Settings;
+                s.perm = Perm::NotAsked;
+                let incoming = demo::two_semesters(s.today);
+                let text = backup::export(&incoming, 1_773_223_200_000);
+                s.import_pending = Some(backup_ui::PendingImport {
+                    name: "homeroom-backup-2026-03-11.json".into(),
+                    parsed: backup::parse(&text).expect("the demo exports a valid backup"),
+                });
             }),
             ("exams", |s| {
                 s.dark_override = Some(false);

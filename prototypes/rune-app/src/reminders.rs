@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::date::Date;
 use crate::model::{Data, parse_minutes};
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
     /// Master switch.
@@ -24,9 +24,38 @@ pub struct Settings {
     /// Default days-before for homework, or `None` = off.
     #[serde(default)]
     pub homework_reminder_days: Option<u32>,
-    /// Kept so a web-app backup round-trips this field; exams aren't modelled in this prototype.
+    /// Default days-before for exams, or `None` = off.
     #[serde(default)]
     pub exam_reminder_days: Option<u32>,
+    /// The web app's profile name. Not shown anywhere yet; kept so a backup round-trips it.
+    #[serde(default)]
+    pub student_name: String,
+    /// `"system"`, `"light"` or `"dark"` in the web app. This prototype has no theme switch yet.
+    #[serde(default = "default_theme")]
+    pub theme: String,
+    #[serde(default)]
+    pub sample_banner_dismissed: bool,
+    #[serde(flatten)]
+    pub extra: crate::model::Extra,
+}
+
+fn default_theme() -> String {
+    "system".into()
+}
+
+impl Default for Settings {
+    fn default() -> Settings {
+        Settings {
+            reminders_enabled: false,
+            class_reminder_minutes: None,
+            homework_reminder_days: None,
+            exam_reminder_days: None,
+            student_name: String::new(),
+            theme: default_theme(),
+            sample_banner_dismissed: false,
+            extra: Default::default(),
+        }
+    }
 }
 
 impl Settings {
@@ -37,6 +66,7 @@ impl Settings {
             class_reminder_minutes: Some(15),
             homework_reminder_days: Some(1),
             exam_reminder_days: Some(1),
+            ..Settings::default()
         }
     }
 }
@@ -127,7 +157,7 @@ pub fn due(data: &Data, seen: &Seen, today: Date, now_min: u32) -> Vec<Reminder>
         }
     }
 
-    for h in &data.homework {
+    for h in data.homework_in_scope() {
         let (Some(reminder), Some(due)) = (h.reminder_days_before, h.due()) else { continue };
         if h.done {
             continue;
@@ -149,7 +179,7 @@ pub fn due(data: &Data, seen: &Seen, today: Date, now_min: u32) -> Vec<Reminder>
     }
 
     // Exams: same rule as homework, until they are graded.
-    for e in &data.exams {
+    for e in data.exams_in_scope() {
         let (Some(reminder), Some(date)) = (e.reminder_days_before, e.day()) else { continue };
         if e.score.is_some() {
             continue;
@@ -217,12 +247,11 @@ impl Data {
         let class = self.settings.class_reminder_minutes.unwrap_or(15);
         let hw = self.settings.homework_reminder_days.unwrap_or(1);
         let exam = self.settings.exam_reminder_days.unwrap_or(1);
-        self.settings = Settings {
-            reminders_enabled: true,
-            class_reminder_minutes: Some(class),
-            homework_reminder_days: Some(hw),
-            exam_reminder_days: Some(exam),
-        };
+        // Field by field: the profile name, theme and unknown settings must survive.
+        self.settings.reminders_enabled = true;
+        self.settings.class_reminder_minutes = Some(class);
+        self.settings.homework_reminder_days = Some(hw);
+        self.settings.exam_reminder_days = Some(exam);
         for h in &mut self.homework {
             h.reminder_days_before.get_or_insert(hw);
         }
@@ -268,6 +297,7 @@ mod tests {
             done,
             created_at: String::new(),
             reminder_days_before: reminder,
+            extra: Default::default(),
         };
         Data {
             subjects: vec![Subject {
@@ -277,11 +307,14 @@ mod tests {
                 course_code: String::new(),
                 teacher: String::new(),
                 attendance_target: 75,
+                semester_id: "sem".into(),
+                extra: Default::default(),
             }],
+            active_semester_id: "sem".into(),
             periods: vec![
-                Period { id: "c1".into(), subject_id: "m".into(), day: 3, start: "09:00".into(), end: "10:00".into(), room: "214".into() },
-                Period { id: "c2".into(), subject_id: "m".into(), day: 3, start: "13:30".into(), end: "14:30".into(), room: String::new() },
-                Period { id: "c3".into(), subject_id: "m".into(), day: 1, start: "09:00".into(), end: "10:00".into(), room: String::new() },
+                Period { id: "c1".into(), subject_id: "m".into(), day: 3, start: "09:00".into(), end: "10:00".into(), room: "214".into(), extra: Default::default() },
+                Period { id: "c2".into(), subject_id: "m".into(), day: 3, start: "13:30".into(), end: "14:30".into(), room: String::new(), extra: Default::default() },
+                Period { id: "c3".into(), subject_id: "m".into(), day: 1, start: "09:00".into(), end: "10:00".into(), room: String::new(), extra: Default::default() },
             ],
             homework: vec![
                 hw("today", "2026-12-17", Some(1), false),
@@ -394,7 +427,7 @@ mod tests {
             r#"{"studentName":"Alex","theme":"dark","remindersEnabled":true,"classReminderMinutes":null,"homeworkReminderDays":2,"examReminderDays":1}"#,
         )
         .unwrap();
-        assert_eq!(s, Settings { reminders_enabled: true, class_reminder_minutes: None, homework_reminder_days: Some(2), exam_reminder_days: Some(1) });
+        assert_eq!(s, Settings { reminders_enabled: true, class_reminder_minutes: None, homework_reminder_days: Some(2), exam_reminder_days: Some(1), student_name: "Alex".into(), theme: "dark".into(), ..Settings::default() });
         assert_eq!(serde_json::from_str::<Settings>("{}").unwrap(), Settings::default());
     }
 
@@ -424,6 +457,7 @@ mod tests {
             total: 50.0,
             created_at: String::new(),
             reminder_days_before: Some(2),
+            extra: Default::default(),
         });
         let seen = Seen::new();
         let r = due(&d, &seen, today(), 8 * 60);

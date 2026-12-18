@@ -50,7 +50,7 @@ fn blank_form(target: Option<String>, s: &State, default_subject: Option<&str>) 
         subject_id: ex
             .map(|e| e.subject_id.clone())
             .or_else(|| default_subject.map(str::to_string))
-            .or_else(|| s.data.subjects.first().map(|x| x.id.clone()))
+            .or_else(|| s.data.subjects_in_scope().first().map(|x| x.id.clone()))
             .unwrap_or_default(),
         title: TextEdit::new(ex.map_or("", |e| e.title.as_str())),
         notes: TextEdit::new(ex.map_or("", |e| e.notes.as_str())),
@@ -508,7 +508,7 @@ pub(crate) fn sheet(s: &State, f: &ExamForm, cx: &mut Cx<State>, p: &Pal) -> El 
 
 pub(crate) fn screen(s: &State, p: &Pal) -> El {
     let visible: Vec<&Exam> =
-        s.data.exams.iter().filter(|e| s.exam_subject.as_deref().is_none_or(|id| e.subject_id == id)).collect();
+        s.data.exams_in_scope().into_iter().filter(|e| s.exam_subject.as_deref().is_none_or(|id| e.subject_id == id)).collect();
     let (_, graded) = group_exams(&visible);
     let subtitle = match exam_average(&visible) {
         None => "No grades yet".to_string(),
@@ -541,12 +541,12 @@ pub(crate) fn screen(s: &State, p: &Pal) -> El {
         .child(add);
 
     let mut chips = row().w_full().gap(8.0).flex_wrap();
-    if s.data.subjects.len() > 1 {
+    if s.data.subjects_in_scope().len() > 1 {
         chips = chips.child(
             chip("esub-all".into(), "All subjects", s.exam_subject.is_none(), p)
                 .on_press(|s: &mut State| s.exam_subject = None),
         );
-        for sub in &s.data.subjects {
+        for sub in s.data.subjects_in_scope() {
             let id = sub.id.clone();
             chips = chips.child(
                 chip(format!("esub-{}", sub.id), &sub.name, s.exam_subject.as_deref() == Some(sub.id.as_str()), p)

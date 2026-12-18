@@ -2,13 +2,17 @@
 //! of `src/lib/store.ts` and `groupHomework` in `src/lib/selectors.ts`.
 //!
 //! The JSON shape is the web app's (camelCase), so a `homeroom-backup` file's `data` object
-//! deserializes straight into [`Data`]. Fields this prototype doesn't model (semesters, and every
-//! setting except the reminder ones) are ignored on read, so **saving back into a real backup would
-//! drop them**: this prototype keeps its own file and never writes a backup.
+//! deserializes straight into [`Data`], and `Data` serializes straight back into one. Every field
+//! of the web app's `AppData` is modelled (semesters, `rev`, every setting); anything a newer web
+//! app adds lands in an `extra` map and is written back out, so a backup survives a round trip
+//! (see `backup.rs` and the round-trip test).
 
 use serde::{Deserialize, Serialize};
 
 use crate::date::Date;
+
+/// Unknown JSON fields, carried through unchanged.
+pub type Extra = serde_json::Map<String, serde_json::Value>;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -45,9 +49,19 @@ pub struct Subject {
     /// Minimum attendance % this subject aims to keep (the web app's per-subject default is 75).
     #[serde(default = "default_target")]
     pub attendance_target: u32,
+    /// The semester that owns this subject; periods, homework, exams and attendance follow it
+    /// through `subject_id`.
+    #[serde(default)]
+    pub semester_id: String,
+    /// Fields this build doesn't know (a newer web app's), kept so a re-export loses nothing.
+    #[serde(flatten)]
+    pub extra: Extra,
 }
 
 pub const DEFAULT_TARGET: u32 = 75;
+
+/// The id of the semester the sample data lives in (the web sample uses the same).
+pub const SAMPLE_SEMESTER: &str = "sem-sample";
 
 fn default_target() -> u32 {
     DEFAULT_TARGET
@@ -65,6 +79,9 @@ pub struct Period {
     pub end: String,
     #[serde(default)]
     pub room: String,
+    /// Fields this build doesn't know (a newer web app's), kept so a re-export loses nothing.
+    #[serde(flatten)]
+    pub extra: Extra,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -109,6 +126,9 @@ pub struct Homework {
     /// Days before the due date to remind, or `None` when off.
     #[serde(default)]
     pub reminder_days_before: Option<u32>,
+    /// Fields this build doesn't know (a newer web app's), kept so a re-export loses nothing.
+    #[serde(flatten)]
+    pub extra: Extra,
 }
 
 impl Homework {
@@ -136,6 +156,9 @@ pub struct Exam {
     /// Days before the date to remind, or `None` when off.
     #[serde(default)]
     pub reminder_days_before: Option<u32>,
+    /// Fields this build doesn't know (a newer web app's), kept so a re-export loses nothing.
+    #[serde(flatten)]
+    pub extra: Extra,
 }
 
 impl Exam {
@@ -195,6 +218,9 @@ pub struct AttendanceRecord {
     pub status: AttendanceStatus,
     #[serde(default)]
     pub note: String,
+    /// Fields this build doesn't know (a newer web app's), kept so a re-export loses nothing.
+    #[serde(flatten)]
+    pub extra: Extra,
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -218,6 +244,11 @@ pub struct Draft {
 #[serde(rename_all = "camelCase")]
 pub struct Data {
     #[serde(default)]
+    pub semesters: Vec<Semester>,
+    /// The semester the screens show.
+    #[serde(default)]
+    pub active_semester_id: String,
+    #[serde(default)]
     pub subjects: Vec<Subject>,
     #[serde(default)]
     pub periods: Vec<Period>,
@@ -232,6 +263,19 @@ pub struct Data {
     /// Deleted ids, so sync (later) can propagate removals.
     #[serde(default)]
     pub tombstones: Vec<Tombstone>,
+    /// Time of the last modification (ms since the epoch); the web app's sync prefers the newer copy.
+    #[serde(default)]
+    pub rev: i64,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Semester {
+    pub id: String,
+    pub name: String,
+    #[serde(flatten)]
+    pub extra: Extra,
 }
 
 impl Data {
@@ -243,8 +287,68 @@ impl Data {
         self.homework.iter().find(|h| h.id == id)
     }
 
+    // --- Semester scoping --------------------------------------------------------------------
+    // Subjects own a semester; periods, homework, exams and attendance follow through `subject_id`.
+    // Every screen and every reminder rule sees only the active semester (`src/lib/semesters.ts`).
+
+    fn scope_ids(&self) -> std::collections::HashSet<&str> {
+        self.subjects
+            .iter()
+            .filter(|s| s.semester_id == self.active_semester_id)
+            .map(|s| s.id.as_str())
+            .collect()
+    }
+
+    /// Is this subject in the semester on show?
+    pub fn in_scope(&self, subject_id: &str) -> bool {
+        self.subjects.iter().any(|s| s.id == subject_id && s.semester_id == self.active_semester_id)
+    }
+
+    pub fn subjects_in_scope(&self) -> Vec<&Subject> {
+        self.subjects.iter().filter(|s| s.semester_id == self.active_semester_id).collect()
+    }
+
+    pub fn homework_in_scope(&self) -> Vec<&Homework> {
+        let ids = self.scope_ids();
+        self.homework.iter().filter(|h| ids.contains(h.subject_id.as_str())).collect()
+    }
+
+    pub fn exams_in_scope(&self) -> Vec<&Exam> {
+        let ids = self.scope_ids();
+        self.exams.iter().filter(|e| ids.contains(e.subject_id.as_str())).collect()
+    }
+
+    pub fn periods_in_scope(&self) -> Vec<&Period> {
+        let ids = self.scope_ids();
+        self.periods.iter().filter(|p| ids.contains(p.subject_id.as_str())).collect()
+    }
+
+    pub fn attendance_in_scope(&self) -> Vec<&AttendanceRecord> {
+        let ids = self.scope_ids();
+        self.attendance.iter().filter(|a| ids.contains(a.subject_id.as_str())).collect()
+    }
+
+    pub fn semester(&self, id: &str) -> Option<&Semester> {
+        self.semesters.iter().find(|s| s.id == id)
+    }
+
+    /// Makes the semester fields consistent, as the web app's migration does: a file with no
+    /// semesters (an earlier prototype build) gets "Semester 1" owning every subject, and an active
+    /// id that names nothing falls back to the first semester. A no-op on well-formed data.
+    pub fn normalize(&mut self) {
+        if self.semesters.is_empty() {
+            self.semesters.push(Semester { id: "sem-local".into(), name: "Semester 1".into(), extra: Extra::new() });
+            for s in &mut self.subjects {
+                s.semester_id = "sem-local".into();
+            }
+        }
+        if self.semester(&self.active_semester_id).is_none() {
+            self.active_semester_id = self.semesters[0].id.clone();
+        }
+    }
+
     pub fn open_count(&self) -> usize {
-        self.homework.iter().filter(|h| !h.done).count()
+        self.homework_in_scope().iter().filter(|h| !h.done).count()
     }
 
     pub fn add(&mut self, draft: Draft, now: Stamp) -> String {
@@ -259,6 +363,7 @@ impl Data {
             done: false,
             created_at: now.iso(),
             reminder_days_before: draft.reminder_days_before,
+            extra: Extra::new(),
         };
         self.homework.insert(0, item);
         id
@@ -308,6 +413,7 @@ impl Data {
                 total: d.total,
                 created_at: now.iso(),
                 reminder_days_before: d.reminder_days_before,
+                extra: Extra::new(),
             },
         );
         id
@@ -350,18 +456,8 @@ impl Data {
             date,
             status,
             note: String::new(),
+            extra: Extra::new(),
         });
-    }
-
-    /// First launch after this prototype gained exams and attendance: a file saved by an earlier
-    /// build has neither, so give the sample data its sample exams and marks (only when the file is
-    /// still the sample data, never to a real backup).
-    pub fn seed_sample_extras(&mut self, today: Date) {
-        let sample = sample(today);
-        if self.subjects.iter().any(|s| s.id == "sub-math") && self.exams.is_empty() && self.attendance.is_empty() {
-            self.exams = sample.exams;
-            self.attendance = sample.attendance;
-        }
     }
 
     pub fn add_period(&mut self, d: PeriodDraft, now: Stamp) -> String {
@@ -373,6 +469,7 @@ impl Data {
             start: fmt_minutes(d.start),
             end: fmt_minutes(d.end),
             room: d.room,
+            extra: Extra::new(),
         });
         id
     }
@@ -401,30 +498,31 @@ impl Data {
 
     /// The day's classes in time order.
     pub fn periods_for_day(&self, day: u8) -> Vec<&Period> {
-        let mut v: Vec<&Period> = self.periods.iter().filter(|p| p.day == day).collect();
+        let mut v: Vec<&Period> = self.periods_in_scope().into_iter().filter(|p| p.day == day).collect();
         v.sort_by_key(|p| parse_minutes(&p.start));
         v
     }
 
     /// 7 columns if any class falls on a weekend, else 5.
     pub fn visible_days(&self) -> usize {
-        if self.periods.iter().any(|p| p.day >= 5) { 7 } else { 5 }
+        if self.periods_in_scope().iter().any(|p| p.day >= 5) { 7 } else { 5 }
     }
 
     /// Whole-hour bounds of the classes (09:00–16:00 when there are none), as `gridBounds`.
     pub fn grid_bounds(&self) -> (u32, u32) {
-        if self.periods.is_empty() {
+        let periods = self.periods_in_scope();
+        if periods.is_empty() {
             return (9 * 60, 16 * 60);
         }
-        let start = self.periods.iter().map(|p| parse_minutes(&p.start)).min().unwrap_or(0);
-        let end = self.periods.iter().map(|p| parse_minutes(&p.end)).max().unwrap_or(0);
+        let start = periods.iter().map(|p| parse_minutes(&p.start)).min().unwrap_or(0);
+        let end = periods.iter().map(|p| parse_minutes(&p.end)).max().unwrap_or(0);
         let (start, end) = (start / 60 * 60, end.div_ceil(60) * 60);
         (start, if end <= start { start + 60 } else { end })
     }
 
     /// Would `[start, end)` on `day` overlap another class (ignoring `ignore`)?
     pub fn overlaps(&self, day: u8, start: u32, end: u32, ignore: Option<&str>) -> bool {
-        self.periods.iter().any(|p| {
+        self.periods_in_scope().iter().any(|p| {
             Some(p.id.as_str()) != ignore
                 && p.day == day
                 && start < parse_minutes(&p.end)
@@ -438,24 +536,6 @@ impl Data {
 
     pub fn from_json(text: &str) -> Result<Data, String> {
         serde_json::from_str(text).map_err(|e| format!("Couldn't read the data file: {e}"))
-    }
-
-    /// Reads a `homeroom-backup` file exported by the web app (version 1).
-    pub fn from_backup(text: &str) -> Result<Data, String> {
-        #[derive(Deserialize)]
-        struct Backup {
-            format: String,
-            version: u32,
-            data: Data,
-        }
-        let b: Backup = serde_json::from_str(text).map_err(|_| "That file isn't a Homeroom backup".to_string())?;
-        if b.format != "homeroom-backup" {
-            return Err("That isn't a Homeroom backup".into());
-        }
-        if b.version != 1 {
-            return Err(format!("Unsupported backup version ({})", b.version));
-        }
-        Ok(b.data)
     }
 }
 
@@ -477,7 +557,7 @@ impl Stamp {
     fn new_id(self) -> String {
         format!("{:x}-{:x}", self.unix_ms, self.seq)
     }
-    fn iso(self) -> String {
+    pub fn iso(self) -> String {
         let date = Date::from_unix_secs(self.unix_ms.div_euclid(1000));
         let secs = self.unix_ms.div_euclid(1000).rem_euclid(86_400);
         format!(
@@ -525,8 +605,8 @@ pub fn sections<'a>(
     today: Date,
 ) -> Vec<(Section, Vec<&'a Homework>)> {
     let items: Vec<&Homework> = data
-        .homework
-        .iter()
+        .homework_in_scope()
+        .into_iter()
         .filter(|h| subject.is_none_or(|s| h.subject_id == s))
         .filter(|h| match filter {
             Filter::Open => !h.done,
@@ -571,6 +651,8 @@ pub fn sample(today: Date) -> Data {
         course_code: code.into(),
         attendance_target: DEFAULT_TARGET,
         teacher: teacher.into(),
+        semester_id: SAMPLE_SEMESTER.into(),
+        extra: Extra::new(),
     };
     let hw = |id: &str, subj: &str, title: &str, notes: &str, offset: i64, p, done| Homework {
         id: id.into(),
@@ -582,6 +664,7 @@ pub fn sample(today: Date) -> Data {
         done,
         created_at: String::new(),
         reminder_days_before: None,
+        extra: Extra::new(),
     };
     let pd = |id: &str, subj: &str, day: u8, start: &str, end: &str, room: &str| Period {
         id: id.into(),
@@ -590,6 +673,7 @@ pub fn sample(today: Date) -> Data {
         start: start.into(),
         end: end.into(),
         room: room.into(),
+        extra: Extra::new(),
     };
     let ex = |id: &str, subj: &str, title: &str, notes: &str, offset: i64, score, total| Exam {
         id: id.into(),
@@ -601,8 +685,11 @@ pub fn sample(today: Date) -> Data {
         total,
         created_at: today.to_string(),
         reminder_days_before: None,
+        extra: Extra::new(),
     };
     let mut data = Data {
+        semesters: vec![Semester { id: SAMPLE_SEMESTER.into(), name: "Semester 1".into(), extra: Extra::new() }],
+        active_semester_id: SAMPLE_SEMESTER.into(),
         subjects: vec![
             s("sub-math", "Mathematics", "MATH-115", SubjectColor::Slate, "Ms. Chen"),
             s("sub-eng", "English", "ENG-102", SubjectColor::Clay, "Mr. Hale"),
@@ -650,6 +737,8 @@ pub fn sample(today: Date) -> Data {
         attendance: vec![],
         settings: crate::reminders::Settings::on(),
         tombstones: vec![],
+        rev: 0,
+        extra: Extra::new(),
     };
     // Four weeks of marks on the timetable's weekdays, one per subject per day, like the web sample.
     let mut n = 0;
@@ -679,6 +768,7 @@ pub fn sample(today: Date) -> Data {
                 date: day.to_string(),
                 status,
                 note: String::new(),
+                extra: Extra::new(),
             });
         }
     }
@@ -712,7 +802,7 @@ mod tests {
 
     #[test]
     fn add_update_toggle_delete() {
-        let mut d = Data::default();
+        let mut d = Data { homework: vec![], ..sample(today()) };
         let a = d.add(draft("A", "2026-12-20"), Stamp { unix_ms: 1_000, seq: 0 });
         let b = d.add(draft("B", "2026-12-21"), Stamp { unix_ms: 1_000, seq: 1 });
         assert_ne!(a, b, "ids differ even within one millisecond");
@@ -769,7 +859,7 @@ mod tests {
         let backup = r#"{
           "format": "homeroom-backup", "version": 1, "exportedAt": "2026-12-01T10:00:00.000Z",
           "data": {
-            "semesters": [{"id":"sem1","name":"Fall"}],
+            "semesters": [{"id":"sem1","name":"Fall"}], "activeSemesterId": "sem1",
             "subjects": [{"id":"s1","name":"Maths","courseCode":"M1","color":"pine","teacher":"","semesterId":"sem1","attendanceTarget":75}],
             "periods": [],
             "homework": [
@@ -780,7 +870,7 @@ mod tests {
             "tombstones": [{"id":"gone","at":1700000000000}], "rev": 12
           }
         }"#;
-        let d = Data::from_backup(backup).unwrap();
+        let d = crate::backup::parse(backup).unwrap().data;
         assert_eq!(d.subjects.len(), 1);
         assert_eq!(d.homework.len(), 2);
         assert_eq!(d.homework[0].reminder_days_before, Some(2));
@@ -789,9 +879,9 @@ mod tests {
         assert_eq!(d.tombstones[0].id, "gone");
         // Own file format round-trips.
         assert_eq!(Data::from_json(&d.to_json()).unwrap(), d);
-        assert!(Data::from_backup("{}").is_err());
-        assert!(Data::from_backup(&backup.replace("homeroom-backup", "nope")).is_err());
-        assert!(Data::from_backup(&backup.replace("\"version\": 1", "\"version\": 2")).is_err());
+        assert!(crate::backup::parse("{}").is_err());
+        assert!(crate::backup::parse(&backup.replace("homeroom-backup", "nope")).is_err());
+        assert!(crate::backup::parse(&backup.replace("\"version\": 1", "\"version\": 2")).is_err());
     }
 
     #[test]

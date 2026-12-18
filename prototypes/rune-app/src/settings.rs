@@ -366,6 +366,8 @@ pub(crate) fn screen(s: &State, p: &Pal) -> El {
         )
         .child(button("bg-test".into(), "Background test: notify in 1 min", false, p).on_press(|s: &mut State| s.start_background_test()));
 
+    let backup = crate::backup_ui::card(s, p);
+
     col()
         .key("settings-screen")
         .w_full()
@@ -378,6 +380,8 @@ pub(crate) fn screen(s: &State, p: &Pal) -> El {
         .pb(24.0)
         .gap(16.0)
         .child(text("Settings").font(heading(32.0)).color(p.fg))
+        .child(crate::backup_ui::semester_card(s, p))
+        .child(backup)
         .child(card)
         .child(system)
         .child(background)

@@ -233,10 +233,14 @@ fn changes_are_written_to_disk_and_reloaded() {
     std::fs::create_dir_all(&dir2).unwrap();
     std::fs::write(
         dir2.join("backup.json"),
-        r#"{"format":"homeroom-backup","version":1,"data":{"subjects":[],"homework":[]}}"#,
+        r#"{"format":"homeroom-backup","version":1,"data":{"semesters":[{"id":"q","name":"Q"}],"activeSemesterId":"q","subjects":[],"periods":[],"homework":[],"exams":[],"attendance":[],"settings":{}}}"#,
     )
     .unwrap();
-    assert_eq!(load(&dir2.join("homework.json")).unwrap(), Data::default());
+    let first = load(&dir2.join("homework.json")).unwrap();
+    assert_eq!((first.semesters.len(), first.active_semester_id.as_str()), (1, "q"));
+    // A truncated backup (no `homework`) is refused, not imported as "no homework".
+    std::fs::write(dir2.join("backup.json"), r#"{"format":"homeroom-backup","version":1,"data":{"subjects":[],"homework":[]}}"#).unwrap();
+    assert!(load(&dir2.join("homework.json")).is_none());
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -591,6 +595,7 @@ fn turning_reminders_on_asks_for_notification_permission_unless_it_has_it() {
     s.perm = os::Perm::NotAsked;
     let mut rt = rt_with(s);
     tap(&mut rt, "nav-settings");
+    scroll_to_end_of(&mut rt, "settings-screen");
     tap(&mut rt, "rem-perm");
     assert_eq!(requests(), 1);
 }
@@ -601,6 +606,7 @@ fn test_notification_goes_through_the_same_path() {
     s.perm = os::Perm::Allowed;
     let mut rt = rt_with(s);
     tap(&mut rt, "nav-settings");
+    scroll_to_end_of(&mut rt, "settings-screen");
     tap(&mut rt, "rem-test");
     assert_eq!(rt.state.toast.as_deref(), Some("Test notification sent"));
     assert_eq!(rt.state.flush_outbox(), 1);
@@ -758,22 +764,12 @@ fn a_notification_for_an_exam_opens_its_sheet() {
 }
 
 #[test]
-fn old_files_without_exams_get_the_sample_ones_but_real_data_does_not() {
-    let mut old = model::sample(today());
-    old.exams.clear();
-    old.attendance.clear();
-    old.seed_sample_extras(today());
-    assert_eq!(old.exams.len(), 4);
-    assert!(!old.attendance.is_empty());
-    // Not the sample subjects → untouched.
-    let mut real = model::Data::default();
-    real.seed_sample_extras(today());
-    assert!(real.exams.is_empty() && real.attendance.is_empty());
-    // A web backup's exams and attendance come through, with the per-subject target.
-    let backup = r#"{"format":"homeroom-backup","version":1,"data":{"subjects":[{"id":"s","name":"X","color":"pine","attendanceTarget":80}],
+fn a_backups_exams_and_attendance_come_through_with_the_per_subject_target() {
+    let backup = r#"{"format":"homeroom-backup","version":1,"data":{"semesters":[{"id":"q","name":"Q"}],"activeSemesterId":"q",
+        "subjects":[{"id":"s","name":"X","color":"pine","attendanceTarget":80,"semesterId":"q"}],"periods":[],"homework":[],
         "exams":[{"id":"e","subjectId":"s","title":"T","date":"2026-12-20","score":null,"total":40,"reminderDaysBefore":null}],
-        "attendance":[{"id":"a","subjectId":"s","date":"2026-12-10","status":"late","note":""}]}}"#;
-    let d = model::Data::from_backup(backup).unwrap();
+        "attendance":[{"id":"a","subjectId":"s","date":"2026-12-10","status":"late","note":""}],"settings":{}}}"#;
+    let d = backup::parse(backup).unwrap().data;
     assert_eq!((d.exams.len(), d.attendance.len(), d.subjects[0].attendance_target), (1, 1, 80));
 }
 
@@ -953,4 +949,337 @@ fn the_settings_card_summarises_the_plan() {
     tap(&mut rt, "bg-test");
     assert!(rt.state.bg_test.is_some());
     assert!(rt.state.toast.as_deref().unwrap_or("").contains("leave the app"));
+}
+
+// ---------------------------------------------------------------- backup: import, export, semesters
+
+/// A real `homeroom-backup`, written by the web app's own `createSampleData` (see README): two
+/// semesters, a second semester's subject with every record kind, non-default settings, tombstones
+/// and fields this build has never heard of.
+const WEB_BACKUP: &str = include_str!("../tests/fixtures/web-backup.json");
+
+/// JSON numbers compare by representation (`50` ≠ `50.0`); the web app and serde print them
+/// differently, so compare them as numbers.
+fn canon(v: &serde_json::Value) -> serde_json::Value {
+    use serde_json::Value;
+    match v {
+        Value::Number(n) => Value::from(n.as_f64().unwrap()),
+        Value::Array(a) => Value::Array(a.iter().map(canon).collect()),
+        Value::Object(o) => Value::Object(o.iter().map(|(k, v)| (k.clone(), canon(v))).collect()),
+        other => other.clone(),
+    }
+}
+
+fn web_data() -> serde_json::Value {
+    serde_json::from_str::<serde_json::Value>(WEB_BACKUP).unwrap()["data"].clone()
+}
+
+#[test]
+fn a_web_backup_survives_import_and_export_unchanged() {
+    let parsed = backup::parse(WEB_BACKUP).expect("the web app's own file parses");
+    assert_eq!(parsed.exported_at.as_deref(), Some("2026-03-11T10:00:00.000Z"));
+    let d = &parsed.data;
+    assert_eq!((d.semesters.len(), d.subjects.len(), d.periods.len(), d.homework.len(), d.exams.len(), d.attendance.len()), (2, 8, 20, 7, 5, 77));
+    assert_eq!(d.settings.student_name, "Alex Rivera");
+    assert_eq!(d.settings.theme, "dark");
+    assert!(d.settings.sample_banner_dismissed);
+    assert_eq!(d.rev, 1_773_223_200_000);
+
+    // Export what we read and compare it with what the web app wrote: every field, including the
+    // ones this build doesn't know (`futureTopLevel`, `futureSetting`, `futureSubjectField`).
+    let out: serde_json::Value = serde_json::from_str(&backup::export(d, 1_773_300_000_000)).unwrap();
+    assert_eq!(out["format"], "homeroom-backup");
+    assert_eq!(out["version"], 1);
+    assert_eq!(canon(&out["data"]), canon(&web_data()), "nothing lost or invented");
+    for kept in ["futureTopLevel"] {
+        assert!(out["data"].get(kept).is_some(), "{kept}");
+    }
+    assert_eq!(out["data"]["settings"]["futureSetting"], "keep me");
+    assert_eq!(out["data"]["subjects"][7]["futureSubjectField"]["a"], 1);
+    // And the output is itself a valid backup.
+    assert_eq!(backup::parse(&backup::export(d, 5)).unwrap().data, *d);
+}
+
+#[test]
+fn export_names_the_file_like_the_web_app_and_stamps_it() {
+    assert_eq!(backup::file_name(1_773_223_200_000), "homeroom-backup-2026-03-11.json");
+    let v: serde_json::Value = serde_json::from_str(&backup::export(&model::sample(today()), 1_773_223_200_123)).unwrap();
+    assert_eq!(v["exportedAt"], "2026-03-11T10:00:00.123Z");
+    assert_eq!(backup::pretty_stamp("2026-03-11T10:00:00.123Z"), "11 Mar 2026, 10:00 UTC");
+    assert_eq!(backup::pretty_stamp("whenever"), "whenever");
+}
+
+#[test]
+fn bad_files_are_refused_with_the_web_apps_messages() {
+    let parse = |t: &str| backup::parse(t).unwrap_err();
+    assert_eq!(parse("{nope"), "That file isn't valid JSON");
+    assert_eq!(parse("[]"), "That isn't a Homeroom backup");
+    assert_eq!(parse(r#"{"format":"other","version":1}"#), "That isn't a Homeroom backup");
+    assert_eq!(parse(r#"{"format":"homeroom-backup","version":2}"#), "Unsupported backup version (2)");
+    assert_eq!(parse(r#"{"format":"homeroom-backup"}"#), "Unsupported backup version (undefined)");
+    assert_eq!(parse(r#"{"format":"homeroom-backup","version":1}"#), "Backup is missing its data");
+    // Each missing collection is named, and a truncated file never imports as "empty".
+    for key in ["semesters", "subjects", "periods", "homework", "exams", "attendance"] {
+        let mut v: serde_json::Value = serde_json::from_str(WEB_BACKUP).unwrap();
+        v["data"].as_object_mut().unwrap().remove(key);
+        assert_eq!(parse(&v.to_string()), format!("Backup is missing \"{key}\""));
+    }
+    let mut v: serde_json::Value = serde_json::from_str(WEB_BACKUP).unwrap();
+    v["data"].as_object_mut().unwrap().remove("activeSemesterId");
+    assert_eq!(parse(&v.to_string()), "Backup is missing its active semester");
+    let mut v: serde_json::Value = serde_json::from_str(WEB_BACKUP).unwrap();
+    v["data"]["settings"] = serde_json::Value::Null;
+    assert_eq!(parse(&v.to_string()), "Backup is missing its settings");
+    // Optional parts default, as in the web app.
+    let mut v: serde_json::Value = serde_json::from_str(WEB_BACKUP).unwrap();
+    let o = v["data"].as_object_mut().unwrap();
+    o.remove("tombstones");
+    o.remove("rev");
+    let d = backup::parse(&v.to_string()).unwrap().data;
+    assert_eq!((d.tombstones.len(), d.rev), (0, 0));
+    // A record that doesn't fit the model is an error, not a silent default.
+    let mut v: serde_json::Value = serde_json::from_str(WEB_BACKUP).unwrap();
+    v["data"]["homework"][0]["priority"] = "urgent".into();
+    assert!(parse(&v.to_string()).starts_with("This backup has data Homeroom can't read"));
+}
+
+#[test]
+fn replacing_tombstones_what_the_backup_lacks_and_moves_rev_past_both() {
+    let cur = model::sample(today());
+    let mut cur = Data { rev: 9_000, tombstones: vec![model::Tombstone { id: "old".into(), at: 100 }], ..cur };
+    cur.semesters[0].id = "sem-sample".into();
+    let incoming = backup::parse(WEB_BACKUP).unwrap().data;
+    let next = backup::apply(&cur, incoming.clone(), 5_000_000_000_000);
+    // Everything in the backup is now the data (the sample's ids overlap the web sample's).
+    assert_eq!(next.subjects, incoming.subjects);
+    assert_eq!(next.homework, incoming.homework);
+    assert_eq!(next.settings, incoming.settings);
+    // The prototype sample's homework h1..h6 aren't in the web backup: tombstoned at `now`.
+    let tomb = |id: &str| next.tombstones.iter().find(|t| t.id == id).map(|t| t.at);
+    assert_eq!(tomb("h1"), Some(5_000_000_000_000));
+    assert_eq!(tomb("old"), Some(100), "earlier tombstones are kept");
+    assert_eq!(tomb("gone-2"), Some(1_760_000_001_234), "the backup's tombstones too");
+    assert_eq!(tomb("sub-math"), None, "ids the backup carries aren't tombstoned");
+    assert_eq!(next.rev, 5_000_000_000_000);
+    // `rev` never goes backwards: a device ahead of the clock keeps its own.
+    let ahead = Data { rev: 9_000_000_000_000, ..cur };
+    assert_eq!(backup::apply(&ahead, incoming, 5_000_000_000_000).rev, 9_000_000_000_000);
+}
+
+#[test]
+fn only_the_active_semester_shows_and_the_switcher_changes_it() {
+    let mut s = State::new(backup::parse(WEB_BACKUP).unwrap().data, today(), None);
+    assert_eq!(s.data.active_semester_id, "sem-sample");
+    assert_eq!(s.data.subjects_in_scope().len(), 7, "Art belongs to the other semester");
+    assert!(s.data.find("hw-art").is_some() && !s.data.homework_in_scope().iter().any(|h| h.id == "hw-art"));
+    assert!(!s.data.exams_in_scope().iter().any(|e| e.id == "ex-art"));
+    assert!(!s.data.attendance_in_scope().iter().any(|a| a.id == "att-art-1"));
+    assert!(!s.data.periods_in_scope().iter().any(|p| p.id == "per-art"));
+    // Reminders and the closed-app plan only see this semester too.
+    s.data.exams.iter_mut().find(|e| e.id == "ex-art").unwrap().score = None;
+    s.data.exams.iter_mut().find(|e| e.id == "ex-art").unwrap().date = today().add_days(2).to_string();
+    s.data.settings = reminders::Settings::on();
+    let due = reminders::due(&s.data, &Seen::new(), today(), 7 * 60 + 40);
+    assert!(!due.iter().any(|r| r.item_id == "ex-art"));
+    let plan = background::plan(&s.data, &Seen::new(), today(), 1_000, 0);
+    assert!(!plan.iter().any(|p| p.id == "ex-art" || p.id == "per-art"));
+
+    let mut rt = rt_with(s);
+    tap(&mut rt, "nav-settings");
+    assert!(has(&rt, "sem-sem-sample") && has(&rt, "sem-sem-old"));
+    tap(&mut rt, "sem-sem-old");
+    assert_eq!(rt.state.data.active_semester_id, "sem-old");
+    tap(&mut rt, "nav-exams");
+    assert_eq!(rt.state.data.exams_in_scope().len(), 1);
+    assert_eq!(rt.state.data.subjects_in_scope().len(), 1);
+    let due = reminders::due(&rt.state.data, &Seen::new(), today(), 7 * 60 + 40);
+    assert!(due.iter().any(|r| r.item_id == "ex-art"), "the reminder follows the semester");
+}
+
+fn import_file(rt: &mut Runtime<State>, name: &str, bytes: &[u8]) {
+    tap(rt, "nav-settings");
+    tap(rt, "bk-import");
+    let (kind, _) = rt.file_dialog().expect("the picker opens");
+    assert_eq!(kind, rune::FileDialogKind::Open);
+    assert!(rt.file_dialog_handles(), "handle-based, so Android's document picker works");
+    rt.resolve_file_dialog_handle(Some(rune::FileHandle::from_bytes(name, bytes.to_vec()))).unwrap();
+    for _ in 0..3 {
+        rt.frame(1.0 / 60.0);
+    }
+}
+
+fn scratch(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("homeroom-bk-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn importing_a_file_asks_first_then_replaces_and_can_be_undone() {
+    let dir = scratch("import");
+    let path = dir.join("homework.json");
+    let before = model::sample(today());
+    let mut rt = rt_with(State::new(before.clone(), today(), Some(path.clone())));
+    import_file(&mut rt, "homeroom-backup-2026-03-11.json", WEB_BACKUP.as_bytes());
+    // Step one changed nothing; the dialog names the backup.
+    assert!(has(&rt, "import-dialog") && has(&rt, "import-confirm") && has(&rt, "import-when"));
+    assert_eq!(rt.state.data, before);
+    assert!(rt.state.import_pending.as_ref().unwrap().parsed.exported_at.is_some());
+
+    // Back/Escape dismisses it, still unchanged.
+    rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+    for _ in 0..3 {
+        rt.frame(1.0 / 60.0);
+    }
+    assert!(rt.state.import_pending.is_none() && !has(&rt, "import-dialog"));
+    assert_eq!(rt.state.data, before);
+
+    import_file(&mut rt, "b.json", WEB_BACKUP.as_bytes());
+    tap(&mut rt, "import-cancel");
+    assert!(rt.state.import_pending.is_none() && rt.state.data == before);
+
+    import_file(&mut rt, "b.json", WEB_BACKUP.as_bytes());
+    tap(&mut rt, "import-confirm");
+    assert!(!has(&rt, "import-dialog"));
+    let d = &rt.state.data;
+    assert_eq!((d.semesters.len(), d.subjects.len(), d.attendance.len()), (2, 8, 77));
+    assert_eq!(d.settings.student_name, "Alex Rivera");
+    assert!(rt.state.backup_msg.as_ref().is_some_and(|(err, m)| !err && m.contains("Imported b.json")));
+    // The old data is kept on disk, and the new data is saved.
+    let kept: Data = Data::from_json(&std::fs::read_to_string(dir.join("homework.before-import.json")).unwrap()).unwrap();
+    assert_eq!(kept, before);
+    let saved = load(&path).unwrap();
+    assert_eq!(saved, rt.state.data);
+    assert!(saved.rev > 1_773_223_200_000, "rev moved past the backup's");
+
+    // Undo puts the old data back, in memory and on disk.
+    assert!(has(&rt, "bk-undo"));
+    tap(&mut rt, "bk-undo");
+    assert_eq!(rt.state.data.subjects, before.subjects);
+    assert_eq!(rt.state.data.homework, before.homework);
+    assert!(!has(&rt, "bk-undo"));
+    assert_eq!(load(&path).unwrap().homework, before.homework);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_bad_file_shows_an_error_and_changes_nothing() {
+    let mut rt = app();
+    let before = rt.state.data.clone();
+    import_file(&mut rt, "notes.json", br#"{"hello":"world"}"#);
+    assert!(rt.state.import_pending.is_none() && !has(&rt, "import-dialog"));
+    assert_eq!(rt.state.backup_msg, Some((true, "That isn't a Homeroom backup".into())));
+    assert!(has(&rt, "bk-msg"));
+    assert_eq!(rt.state.data, before);
+    import_file(&mut rt, "binary.json", &[0xff, 0xfe, 0x00]);
+    assert_eq!(rt.state.backup_msg, Some((true, "That file isn't valid JSON".into())));
+    // A byte-order mark (some editors add one) is fine.
+    let mut bom = vec![0xef, 0xbb, 0xbf];
+    bom.extend_from_slice(WEB_BACKUP.as_bytes());
+    import_file(&mut rt, "bom.json", &bom);
+    assert!(rt.state.import_pending.is_some());
+}
+
+#[test]
+fn a_cancelled_picker_does_nothing() {
+    let mut rt = app();
+    tap(&mut rt, "nav-settings");
+    tap(&mut rt, "bk-import");
+    rt.resolve_file_dialog_handle(None).unwrap();
+    for _ in 0..3 {
+        rt.frame(1.0 / 60.0);
+    }
+    assert!(rt.state.import_pending.is_none() && rt.state.backup_msg.is_none());
+}
+
+#[test]
+fn importing_closes_open_sheets_and_clears_filters_that_name_old_ids() {
+    let mut rt = app();
+    tap(&mut rt, "sub-sub-math");
+    assert!(rt.state.subject_filter.is_some());
+    tap(&mut rt, "add");
+    assert!(rt.state.sheet_open);
+    rt.state.import_pending = Some(backup_ui::PendingImport { name: "x".into(), parsed: backup::parse(WEB_BACKUP).unwrap() });
+    rt.state.confirm_import();
+    assert!(!rt.state.sheet_open && rt.state.form.is_none() && rt.state.subject_filter.is_none());
+}
+
+#[test]
+fn exporting_writes_the_whole_database_to_the_chosen_file() {
+    let dir = scratch("export");
+    let mut rt = rt_with(State::new(backup::parse(WEB_BACKUP).unwrap().data, today(), None));
+    tap(&mut rt, "nav-settings");
+    tap(&mut rt, "bk-export");
+    let (kind, options) = rt.file_dialog().expect("the save dialog opens");
+    assert_eq!(kind, rune::FileDialogKind::Save);
+    let name = options.file_name.clone().unwrap();
+    assert!(name.starts_with("homeroom-backup-") && name.ends_with(".json"), "{name}");
+    let out = dir.join(&name);
+    rt.resolve_file_dialog_handle(Some(rune::FileHandle::from_path(&out))).unwrap();
+    for _ in 0..3 {
+        rt.frame(1.0 / 60.0);
+    }
+    let written = std::fs::read_to_string(&out).unwrap();
+    let back = backup::parse(&written).expect("the web app's reader accepts it");
+    assert_eq!(back.data, rt.state.data, "both semesters, settings, tombstones: all of it");
+    assert!(rt.state.backup_msg.as_ref().is_some_and(|(err, m)| !err && m.contains("Saved")));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_failed_write_is_reported() {
+    let mut s = State::new(model::sample(today()), today(), None);
+    s.write_export("x.json".into(), |_| Err(std::io::Error::other("disk full")));
+    assert_eq!(s.backup_msg, Some((true, "Couldn't write the file: disk full".into())));
+}
+
+#[test]
+fn saving_bumps_rev_and_a_file_from_an_earlier_build_gets_a_semester() {
+    let dir = scratch("old");
+    let path = dir.join("homework.json");
+    // What the previous prototype build wrote: no semesters, no rev, subjects without a semester.
+    let mut old = serde_json::to_value(model::sample(today())).unwrap();
+    for key in ["semesters", "activeSemesterId", "rev"] {
+        old.as_object_mut().unwrap().remove(key);
+    }
+    for sub in old["subjects"].as_array_mut().unwrap() {
+        sub.as_object_mut().unwrap().remove("semesterId");
+    }
+    std::fs::write(&path, old.to_string()).unwrap();
+    let d = load(&path).expect("old files still open");
+    assert_eq!(d.semesters.len(), 1);
+    assert_eq!(d.subjects_in_scope().len(), 7, "every subject landed in that semester");
+    let mut s = State::new(d, today(), Some(path.clone()));
+    s.toggle("h1");
+    assert!(s.data.rev > 0 && load(&path).unwrap().rev == s.data.rev);
+    // A data file we can't read is set aside, not overwritten by the sample.
+    std::fs::write(&path, "{ truncated").unwrap();
+    assert!(load(&path).is_none());
+    assert!(dir.join("homework.unreadable.json").exists() && !path.exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn settings_not_shown_in_this_build_survive_a_reminder_change() {
+    let mut s = State::new(backup::parse(WEB_BACKUP).unwrap().data, today(), None);
+    s.set_reminders_master(true);
+    s.bump_class_minutes(5);
+    assert_eq!(s.data.settings.student_name, "Alex Rivera");
+    assert_eq!(s.data.settings.theme, "dark");
+    assert_eq!(s.data.settings.extra["futureSetting"], "keep me");
+}
+
+/// Not a check: writes what this build exports, so the web app's own `parseBackup` can be run on it
+/// (`HOMEROOM_DUMP_DIR=… cargo test --lib dump_exports -- --ignored`, see README).
+#[test]
+#[ignore]
+fn dump_exports_for_the_web_parser() {
+    let Ok(dir) = std::env::var("HOMEROOM_DUMP_DIR") else { return };
+    let imported = backup::parse(WEB_BACKUP).unwrap().data;
+    std::fs::write(format!("{dir}/reexport-of-web-backup.json"), backup::export(&imported, 1_773_300_000_000)).unwrap();
+    let mut applied = backup::apply(&model::sample(today()), imported, 1_773_300_000_000);
+    applied.settings.reminders_enabled = true;
+    std::fs::write(format!("{dir}/after-replace.json"), backup::export(&applied, 1_773_300_000_001)).unwrap();
+    std::fs::write(format!("{dir}/prototype-sample.json"), backup::export(&model::sample(today()), 1_773_300_000_002)).unwrap();
 }

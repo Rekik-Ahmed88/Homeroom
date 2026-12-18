@@ -112,12 +112,12 @@ pub fn plan(data: &Data, seen: &Seen, today: Date, now_ms: i64, offset_ms: i64) 
             });
         }
     };
-    for h in &data.homework {
+    for h in data.homework_in_scope() {
         if let (Some(days), Some(due), false) = (h.reminder_days_before, h.due(), h.done) {
             dated(Kind::Homework, &h.id, &h.title, "Homework", due, days);
         }
     }
-    for e in &data.exams {
+    for e in data.exams_in_scope() {
         if let (Some(days), Some(due), None) = (e.reminder_days_before, e.day(), e.score) {
             dated(Kind::Exam, &e.id, &e.title, "Exam", due, days);
         }

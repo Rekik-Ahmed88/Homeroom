@@ -184,7 +184,7 @@ pub(crate) fn subject_select(
             .on_press(toggle),
     );
     if open {
-        for sub in &data.subjects {
+        for sub in data.subjects_in_scope() {
             let id = sub.id.clone();
             let pick = pick.clone();
             c = c.child(

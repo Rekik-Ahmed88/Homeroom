@@ -32,7 +32,7 @@ pub(crate) fn blank_form(target: Option<String>, data: &Data, today: Date, defau
         subject_id: hw
             .map(|h| h.subject_id.clone())
             .or_else(|| default_subject.map(str::to_string))
-            .or_else(|| data.subjects.first().map(|s| s.id.clone()))
+            .or_else(|| data.subjects_in_scope().first().map(|s| s.id.clone()))
             .unwrap_or_default(),
         title: TextEdit::new(hw.map_or("", |h| h.title.as_str())),
         notes: TextEdit::new(hw.map_or("", |h| h.notes.as_str())),
@@ -548,12 +548,12 @@ pub(crate) fn screen(s: &State, p: &Pal) -> El {
     }
 
     let mut chips = row().w_full().gap(8.0).flex_wrap();
-    if s.data.subjects.len() > 1 {
+    if s.data.subjects_in_scope().len() > 1 {
         chips = chips.child(
             chip("sub-all".into(), "All subjects", s.subject_filter.is_none(), p)
                 .on_press(|s: &mut State| s.subject_filter = None),
         );
-        for sub in &s.data.subjects {
+        for sub in s.data.subjects_in_scope() {
             let id = sub.id.clone();
             chips = chips.child(
                 chip(format!("sub-{}", sub.id), &sub.name, s.subject_filter.as_deref() == Some(sub.id.as_str()), p)

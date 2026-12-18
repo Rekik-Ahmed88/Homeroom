@@ -35,9 +35,9 @@ pub struct Stats {
 }
 
 /// `attendanceStats`: late counts as present, excused is ignored.
-pub fn stats(records: &[AttendanceRecord], subject: Option<&str>) -> Stats {
+pub fn stats<'a>(records: impl IntoIterator<Item = &'a AttendanceRecord>, subject: Option<&str>) -> Stats {
     let mut s = Stats::default();
-    for r in records.iter().filter(|r| subject.is_none_or(|id| r.subject_id == id)) {
+    for r in records.into_iter().filter(|r| subject.is_none_or(|id| r.subject_id == id)) {
         s.total += 1;
         match r.status {
             AttendanceStatus::Present => s.present += 1,
@@ -87,11 +87,12 @@ mod tests {
             total,
             created_at: String::new(),
             reminder_days_before: None,
+            extra: Default::default(),
         }
     }
 
     fn rec(status: AttendanceStatus) -> AttendanceRecord {
-        AttendanceRecord { id: "r".into(), subject_id: "s".into(), date: "2026-12-01".into(), status, note: String::new() }
+        AttendanceRecord { id: "r".into(), subject_id: "s".into(), date: "2026-12-01".into(), status, note: String::new(), extra: Default::default() }
     }
 
     #[test]
