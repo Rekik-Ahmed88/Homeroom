@@ -31,6 +31,7 @@ pub(crate) struct PeriodForm {
 impl State {
     pub(crate) fn open_period_sheet(&mut self, target: Option<String>, day: u8) {
         self.toast = None;
+        self.sheet_dy = 0.0;
         let keep = self
             .pform
             .as_ref()
@@ -502,15 +503,20 @@ pub(crate) fn sheet(s: &State, f: &PeriodForm, cx: &mut Cx<State>, p: &Pal) -> E
         .pb(bottom_pad)
         .fill(p.elevated)
         .radius(24.0)
-        .child(el().w_full().h(56.0).px(20.0).center_y().child(text(title).font(heading(22.0)).color(p.fg)))
+        .child(sheet_grabber(p))
+        .child(el().w_full().h(44.0).px(20.0).center_y().child(text(title).font(heading(22.0)).color(p.fg)))
         .child(body_col)
         .child(footer)
         .on_press(|_s: &mut State| {})
         .on_escape(|s: &mut State, _tx| s.close_period_sheet());
 
-    el().key("pbackdrop")
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .fill(Color { r: 0.0, g: 0.0, b: 0.0, a: 0.45 })
-        .on_press(|s: &mut State| s.close_period_sheet())
-        .child(el().key("psheet-slot").pin(Some(0.0), None, Some(0.0), Some(0.0)).child(panel))
+    sheet_shell(
+        "pbackdrop",
+        "psheet-slot",
+        panel,
+        s.sheet_dy,
+        win_h,
+        |s: &mut State| s.close_period_sheet(),
+        |s: &mut State, dy| s.sheet_dy = dy,
+    )
 }

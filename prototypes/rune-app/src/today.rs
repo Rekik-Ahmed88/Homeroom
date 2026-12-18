@@ -415,7 +415,7 @@ pub(crate) fn screen(s: &State, p: &Pal) -> El {
                 }
                 block = block.child(marks.child(mark_pills(&period.subject_id, rec.map(|r| r.status), p)));
             }
-            sec = sec.child(rise(block, i, 35.0));
+            sec = sec.child(rise(block, i, 25.0));
         }
     }
     c = c.child(rise_at(sec, 1));
@@ -429,7 +429,7 @@ pub(crate) fn screen(s: &State, p: &Pal) -> El {
         );
     } else {
         for (i, h) in due.into_iter().enumerate() {
-            sec = sec.child(rise(crate::homework::card(h, s, p), i, 35.0));
+            sec = sec.child(rise(crate::homework::card(h, s, p), i, 25.0));
         }
     }
     c = c.child(rise_at(sec, 2));

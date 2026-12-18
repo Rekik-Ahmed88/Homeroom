@@ -50,6 +50,7 @@ pub(crate) fn blank_form(target: Option<String>, data: &Data, today: Date, defau
 impl State {
     pub(crate) fn open_sheet(&mut self, target: Option<String>) {
         self.toast = None;
+        self.sheet_dy = 0.0;
         let keep = self.form.as_ref().is_some_and(|f| f.target == target);
         if !keep {
             let default_subject = self.subject_filter.clone();
@@ -486,9 +487,10 @@ pub(crate) fn sheet(s: &State, f: &Form, cx: &mut Cx<State>, p: &Pal) -> El {
         .pb(bottom_pad)
         .fill(p.elevated)
         .radius(24.0)
+        .child(sheet_grabber(p))
         .child(
             el().w_full()
-                .h(56.0)
+                .h(44.0)
                 .px(20.0)
                 .center_y()
                 .child(text(if editing { "Edit homework" } else { "New homework" }).font(heading(22.0)).color(p.fg)),
@@ -499,11 +501,15 @@ pub(crate) fn sheet(s: &State, f: &Form, cx: &mut Cx<State>, p: &Pal) -> El {
         .on_press(|_s: &mut State| {})
         .on_escape(|s: &mut State, _tx| s.close_sheet());
 
-    el().key("backdrop")
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .fill(Color { r: 0.0, g: 0.0, b: 0.0, a: 0.45 })
-        .on_press(|s: &mut State| s.close_sheet())
-        .child(el().key("sheet-slot").pin(Some(0.0), None, Some(0.0), Some(0.0)).child(panel))
+    sheet_shell(
+        "backdrop",
+        "sheet-slot",
+        panel,
+        s.sheet_dy,
+        win_h,
+        |s: &mut State| s.close_sheet(),
+        |s: &mut State, dy| s.sheet_dy = dy,
+    )
 }
 
 

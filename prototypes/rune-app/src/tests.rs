@@ -1881,3 +1881,157 @@ fn today_follows_the_clock_and_semester_switches() {
 }
 
 
+
+fn sheet_y(rt: &Runtime<State>, key: &str) -> Option<f32> {
+    rt.presented(key).map(|(r, _)| r[1])
+}
+
+fn frames(rt: &mut Runtime<State>, n: usize) {
+    for _ in 0..n {
+        rt.frame(1.0 / 60.0);
+    }
+}
+
+/// Drag from `(x, y)` down to `y + dy` in a few steps, hold there a frame, and let go.
+fn swipe_down(rt: &mut Runtime<State>, x: f32, y: f32, dy: f32) {
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    for step in 1..=6 {
+        rt.pointer_move(x, y + dy * step as f32 / 6.0);
+        rt.frame(1.0 / 60.0);
+    }
+    rt.pointer_up(x, y + dy);
+    rt.frame(1.0 / 60.0);
+}
+
+#[test]
+fn sheets_slide_up_when_opened_and_down_when_closed() {
+    let mut rt = app();
+    let (x, y) = rt.find("add").unwrap();
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(1.0 / 60.0);
+    let first = sheet_y(&rt, "sheet").unwrap();
+    assert!(first > H * 0.9, "starts below the screen, got {first}");
+    frames(&mut rt, 40);
+    let rest = sheet_y(&rt, "sheet").unwrap();
+    assert!(rest < H * 0.2, "comes to rest near the top, got {rest}");
+    // Back: gone from the tree at once, but its exit is still playing a moment later.
+    esc(&mut rt);
+    assert!(!rt.state.sheet_open && !has(&rt, "sheet"));
+    assert!(rt.presented("sheet-slot").is_some(), "still on screen while it slides out");
+    frames(&mut rt, 40);
+    assert!(rt.presented("sheet-slot").is_none(), "gone once the exit is over");
+}
+
+#[test]
+fn swiping_a_sheet_down_dismisses_it_and_a_short_pull_springs_back() {
+    for (open, key) in [("add", "sheet"), ("att-add", "subject-sheet")] {
+        let mut rt = app();
+        if open == "att-add" {
+            tap(&mut rt, "nav-attendance");
+        }
+        tap(&mut rt, open);
+        let ([sx, sy, sw, _], _) = rt.presented(key).expect("sheet laid out");
+        let (x, y) = (sx + sw / 2.0, sy + 26.0);
+        let rest = sy;
+        // A short pull follows the finger, then springs back up.
+        swipe_down(&mut rt, x, y, 50.0);
+        assert!(rt.state.sheet_open || rt.state.subject_sheet, "{key}: 50 pt is not enough");
+        frames(&mut rt, 40);
+        let back = rt.presented(key).unwrap().0[1];
+        assert!((back - rest).abs() < 1.0, "{key}: springs back to {rest}, got {back}");
+        assert_eq!(rt.state.sheet_dy + rt.state.subject_dy, 0.0);
+        // A long pull dismisses.
+        swipe_down(&mut rt, x, y, 220.0);
+        frames(&mut rt, 40);
+        assert!(!rt.state.sheet_open && !rt.state.subject_sheet, "{key}: dismissed");
+        assert!(!has(&rt, key) && rt.presented(key).is_none());
+    }
+}
+
+#[test]
+fn a_sheet_follows_the_finger_while_it_is_pulled() {
+    let mut rt = app();
+    tap(&mut rt, "add");
+    let ([sx, sy, sw, _], _) = rt.presented("sheet").unwrap();
+    let (x, y) = (sx + sw / 2.0, sy + 26.0);
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    for step in 1..=5 {
+        rt.pointer_move(x, y + 20.0 * step as f32);
+        frames(&mut rt, 12);
+    }
+    let pulled = rt.presented("sheet").unwrap().0[1];
+    assert!(pulled > sy + 60.0, "the sheet moved with the finger: {sy} -> {pulled}");
+    rt.pointer_up(x, y + 100.0);
+}
+
+#[test]
+fn the_subject_sheet_on_top_dismisses_alone_and_the_one_below_stays_put() {
+    let mut rt = app();
+    tap(&mut rt, "add");
+    tap(&mut rt, "subject");
+    tap(&mut rt, "subject-new");
+    assert!(rt.state.sheet_open && rt.state.subject_sheet);
+    let below = rt.presented("sheet").unwrap().0[1];
+    let ([sx, sy, sw, _], _) = rt.presented("subject-sheet").unwrap();
+    swipe_down(&mut rt, sx + sw / 2.0, sy + 26.0, 240.0);
+    frames(&mut rt, 40);
+    assert!(!rt.state.subject_sheet && rt.state.sheet_open, "only the top sheet goes");
+    assert_eq!(rt.presented("sheet").unwrap().0[1], below);
+}
+
+/// Drag along the tab bar from the middle of one item to the middle of another.
+fn swipe_bar(rt: &mut Runtime<State>, from: &str, to: &str) {
+    let (x0, y) = rt.find(from).unwrap();
+    let (x1, _) = rt.find(to).unwrap();
+    rt.pointer_move(x0, y);
+    rt.pointer_down(x0, y);
+    for step in 1..=10 {
+        rt.pointer_move(x0 + (x1 - x0) * step as f32 / 10.0, y);
+        rt.frame(1.0 / 60.0);
+    }
+    rt.pointer_up(x1, y);
+    frames(rt, 30);
+}
+
+#[test]
+fn tab_zones_split_the_bar_in_five() {
+    let w = 328.0;
+    assert_eq!(tab_at(-30.0, w), Tab::Today);
+    assert_eq!(tab_at(10.0, w), Tab::Today);
+    assert_eq!(tab_at(4.0 + 64.0 * 1.5, w), Tab::Timetable);
+    assert_eq!(tab_at(w / 2.0, w), Tab::Homework);
+    assert_eq!(tab_at(4.0 + 64.0 * 3.5, w), Tab::Exams);
+    assert_eq!(tab_at(w + 40.0, w), Tab::Attendance);
+}
+
+#[test]
+fn swiping_along_the_bar_changes_tabs_and_a_tap_still_does() {
+    let mut rt = app();
+    tap(&mut rt, "nav-today");
+    assert_eq!(rt.state.tab, Tab::Today);
+    swipe_bar(&mut rt, "nav-today", "nav-attendance");
+    assert_eq!(rt.state.tab, Tab::Attendance, "ends on the tab under the finger");
+    assert!(has(&rt, "att-add") || has(&rt, "att-list") || has(&rt, "att-scroll"), "that screen is showing");
+    swipe_bar(&mut rt, "nav-attendance", "nav-timetable");
+    assert_eq!(rt.state.tab, Tab::Timetable);
+    swipe_bar(&mut rt, "nav-timetable", "nav-homework");
+    assert_eq!(rt.state.tab, Tab::Homework);
+    // Letting go on the way back to where it started leaves that tab open.
+    swipe_bar(&mut rt, "nav-homework", "nav-homework");
+    assert_eq!(rt.state.tab, Tab::Homework);
+    // A plain tap on an item still opens it.
+    tap(&mut rt, "nav-exams");
+    assert_eq!(rt.state.tab, Tab::Exams);
+}
+
+#[test]
+fn a_swipe_on_the_bar_leaves_settings_too() {
+    let mut rt = app();
+    tap(&mut rt, "nav-settings");
+    assert_eq!(rt.state.tab, Tab::Settings);
+    swipe_bar(&mut rt, "nav-today", "nav-exams");
+    assert_eq!(rt.state.tab, Tab::Exams);
+}

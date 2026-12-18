@@ -196,12 +196,23 @@ Port of `src/routes/index.tsx`. The web app's home route; it is now the first ta
 
 ## Shell: header, floating tab bar, icons, rise animation
 
-Changed after the owner's Today test (all headless-tested and looked at in snapshots; phone run pending):
+Changed after the owner's Today test (headless-tested, looked at in snapshots, and then run on the phone: "everything checks out"):
 
 - **Settings is a gear in a slim header**, like the web app's: "Homeroom" on the left (the month on the Timetable, as on the web), the gear on the right. The gear opens Settings over the current tab; pressing it again, or Back, returns to the tab you came from. The bar is back to the web's **five tabs in the web's order**: Today, Timetable, Homework, Exams, Attendance.
 - **Floating tab bar**: a rounded bar with a border and soft shadow, 12 px above the bottom edge, 16 px in from the sides. Screens scroll underneath it, with enough bottom padding to scroll the last item clear of it (`Pal::clear`).
 - **Icons are the web app's lucide icons** (lucide-react 0.510.0, ISC licence): house, calendar-days, book-open, graduation-cap, clipboard-check, settings for the bar and gear; plus, pencil, check, chevrons, arrow-right, x, map-pin, bell / bell-off elsewhere. They are drawn from the icons' real SVG source (`src/icons_data.rs`, generated from the package), tinted with the text colour. The open tab is bolder (stroke 2.2 against 1.7) and a little bigger, as on the web. The plus/minus steppers in Settings still use text.
-- **Rise animation** (`animate-rise`): sections, cards and rows fade in while moving up 10 px over 0.45 s, staggered by 45 ms a step (35 ms for list rows), at most six steps, on every screen it is used on the web (Today, Homework, Exams, Attendance, Timetable). Rune's enter transitions with a spring in place of the CSS curve. Only entrances animate; a screen you leave is gone at once. A freshly shown row takes taps again after about 0.1 s (probed in a test).
+- **Rise animation** (`animate-rise`): sections, cards and rows fade in while moving up 10 px over 0.3 s, staggered by 30 ms a step (25 ms for list rows), at most six steps, on every screen it is used on the web (Today, Homework, Exams, Attendance, Timetable). Rune's enter transitions with a spring in place of the CSS curve. Only entrances animate; a screen you leave is gone at once. A freshly shown row takes taps again after about 0.1 s (probed in a test).
+
+## Motion and swipes
+
+Changed after the owner's Shell test (headless-tested; the finger gestures themselves are only verified with a simulated mouse, so they need the phone):
+
+- **Faster rise**: 0.3 s (was 0.45 s), 30 ms between steps (was 45), 25 ms for list rows (was 35).
+- **Sheets slide**: every bottom sheet (homework, class, exam, subject) slides up from the bottom edge when it opens and slides back down when it closes, whether by Back, Cancel, tapping the dimmed area, saving, or a swipe. The dimmed background fades in and out with it. The sheet exits for about a quarter of a second after it leaves the tree. Each sheet has a small grab handle at the top.
+- **Swipe a sheet down to dismiss**: drag it down. It follows the finger and the dimming lightens as it goes. Let go past about 110 pt, or flick it down fast (over 700 pt/s), and it slides away; let go earlier and it springs back. The sheet's list of fields still scrolls normally; the drag takes over from the handle, the title, the footer and any gap, and from a field that does not scroll. If a sheet is on top of another (a new subject over the homework form), only the top one goes.
+- **Swipe the tab bar**: put a finger on the bar and slide sideways; the tab under the finger opens as you cross it (five equal zones, so a finger that goes past the end picks the first or last tab). A tap on a tab still works as before. A swipe from Settings leaves it for the tab you land on.
+
+Not done: swiping the page itself left and right, and a sheet that dismisses by dragging its scrolled-to-top list.
 
 ## Subject and semester management
 
@@ -251,7 +262,7 @@ TalkBack work, a configurable time for the closed-app homework/exam reminders.
 
 | | status |
 |---|---|
-| `cargo test --lib` | ✅ 131/131 (the five tabs and the gear (opens, returns, Back); every lucide icon is admitted by Rune's SVG subset; the tab bar sits above the bottom edge; Today: greeting and date, the three stat cards against the Attendance and Homework screens' own numbers, the four-homework / three-exam cut, one row of marks per subject, marking from Today, banner dismiss persists, red banner, free-day and empty-app first steps, semester scoping). Earlier: 115/115 (+1 ignored dump helper); for subjects and semesters: add with the web form's rules, edit from the list and from a subject's page, delete cascades with tombstones, "New subject…" from the homework / exam / class selects selects the new subject, Back closes one sheet at a time, empty states, semester add / rename / delete (last one stays), the two wipes and Undo, wipe tombstones survive an export, deleting a subject drops its reminders and closed-app alarms. Pure logic plus UI through the headless runtime: homework, timetable, exams, attendance incl. the Back gesture, reminders, the closed-app plan files, the six tabs, and for import: a real web backup round-trips field for field, every parse error message, replace/tombstone/`rev` rules, semester scoping incl. reminders, the web app's weekday and time convention, the confirm dialog (Cancel, Back, Replace, Undo), an export read back, a file from the previous build, an unreadable data file |
+| `cargo test --lib` | ✅ 138/138 (the sheets slide in and out, a swipe down dismisses them and a short pull springs back, the subject sheet on top goes alone, swiping along the tab bar changes tabs and taps still do, the five tab zones; the five tabs and the gear (opens, returns, Back); every lucide icon is admitted by Rune's SVG subset; the tab bar sits above the bottom edge; Today: greeting and date, the three stat cards against the Attendance and Homework screens' own numbers, the four-homework / three-exam cut, one row of marks per subject, marking from Today, banner dismiss persists, red banner, free-day and empty-app first steps, semester scoping). Earlier: 115/115 (+1 ignored dump helper); for subjects and semesters: add with the web form's rules, edit from the list and from a subject's page, delete cascades with tombstones, "New subject…" from the homework / exam / class selects selects the new subject, Back closes one sheet at a time, empty states, semester add / rename / delete (last one stays), the two wipes and Undo, wipe tombstones survive an export, deleting a subject drops its reminders and closed-app alarms. Pure logic plus UI through the headless runtime: homework, timetable, exams, attendance incl. the Back gesture, reminders, the closed-app plan files, the six tabs, and for import: a real web backup round-trips field for field, every parse error message, replace/tombstone/`rev` rules, semester scoping incl. reminders, the web app's weekday and time convention, the confirm dialog (Cancel, Back, Replace, Undo), an export read back, a file from the previous build, an unreadable data file |
 | The web app's own `parseBackup` on this build's exports | ✅ ran the real `src/lib/backup.ts` parser (imports stubbed) on three exports: a re-export of the web backup, the same after a Replace, and the prototype's sample. All accepted with the right counts |
 | Headless render (scenes incl. exams, exam-edit, attendance, attendance-detail, settings) | ✅ looked at; see `shots/` |
 | `rune android build --release --abi arm64-v8a` | ✅ APK built. Checked without a device: the three `Java_…` symbols are exported, `Background`/`ReminderReceiver`/`BootReceiver` are in the dex, the manifest lists both receivers and the alarm/boot permissions |
@@ -263,7 +274,8 @@ TalkBack work, a configurable time for the closed-app homework/exam reminders.
 | Import / export on a phone (owner, SM-S938B) | ✅ all 13 checklist steps pass, including the Android document picker (open and save). I diffed the owner's two files (the web app's export, and the prototype's export after importing it): every collection and all settings are identical, including the web-only `installHintDismissed` setting that this build has no field for. Only `rev` and `tombstones` differ, as designed: `rev` moved forward, and 82 extra tombstones appeared for the prototype's own sample records that the Replace discarded (31 of the web's existing tombstones for ids the sample reuses, such as `sub-math` and `p1`, got the import time, which is what the web app's `applyBackup` does too) |
 | Subject management on a phone (owner, SM-S938B) | ✅ all 12 checklist steps pass. One nit: the chosen colour was only a faint tile behind the dot; it now has a dark ring and a tick (checked in the headless snapshots only) |
 | Today on a phone (owner, SM-S938B) | ✅ all 10 checklist steps pass. Feedback: the red banner should be on top, the six-tab bar was cramped, a separate gear, the web's icons, a floating bar and the web's rise animation (all done in the next build, see Shell) |
-| Shell changes (header gear, floating bar, lucide icons, rise animation) on a phone | ⏳ not yet |
+| Shell changes (header gear, floating bar, lucide icons, rise animation) on a phone | ✅ "everything checks out". Feedback: the animations feel a bit slow; sheets should slide up on open and slide down on Back or a swipe down; the bar should be swipeable to change tabs (all done in the next build, see Motion and swipes) |
+| Motion and swipes (faster rise, sliding sheets, swipe the bar) on a phone | ⏳ not yet |
 | Real desktop window / desktop file dialogs | ❌ not run (no GPU/display or portal here) |
 
 ![timetable](shots/timetable.png) ![class](shots/class-edit.png) ![settings](shots/settings.png)
@@ -331,6 +343,16 @@ rune android build --release --abi arm64-v8a       # toolchain: ../../spikes/run
 `RUNE_DIRS_ROOT=<dir>` moves the data file (`<dir>/data/com.homeroom.proto.rune/homework.json`). On a first
 launch with no file the app shows sample data (dates relative to today). Headless scenes replace the clock with
 the real one, so the now-line only shows when the real time is inside the grid's hours.
+
+## Try on the phone (Motion and swipes)
+
+1. Open any tab: do the cards and rows rise in quicker now? Too fast, still slow, about right?
+2. Homework → **+**: the sheet slides up from the bottom (no pop). Tap **Cancel**: it slides down. Do the same with Back, and with a tap on the dimmed area above the sheet.
+3. Open the sheet again and **drag it down by the handle or the title**: it follows your finger and the background gets lighter. Let go at about a quarter of the way down: it should spring back. Pull further, or flick quickly: it slides away and the screen under it is the same as before.
+4. Same on the Timetable class sheet, an exam, and a subject (Attendance → +). In the homework form open the subject list → **New subject…**: pull the subject sheet down: only it goes; the homework form stays, with what you typed.
+5. In a sheet with a long form, scroll the fields with your finger: it should scroll, not move the sheet. Try dragging from a text field and from a button too: tell me if either starts moving the sheet when you meant to scroll or tap.
+6. **Swipe the tab bar**: put a finger on Today and slide right along the bar: the tabs change under your finger (Timetable, Homework, Exams, Attendance) and you can slide back. Taps on the bar still work, also quick ones.
+7. Swipe the bar while on Settings (opened with the gear): it should leave Settings for the tab you land on.
 
 ## Try on the phone (Shell changes)
 

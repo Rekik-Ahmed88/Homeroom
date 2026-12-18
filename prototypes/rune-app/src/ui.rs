@@ -1,7 +1,7 @@
 //! Palette (matches src/styles.css) and small widgets shared by the screens.
 
 use rune::tok::TextStyle;
-use rune::{Color, El, Family, Spring, SpringPair, Transition, col, el, row, spacer, text};
+use rune::{Color, Drag, Edge, El, Family, Phase, Spring, SpringPair, Transition, col, el, row, spacer, text};
 
 use crate::State;
 use crate::model::{Data, Priority, SubjectColor};
@@ -103,13 +103,76 @@ pub(crate) fn heading(size: f32) -> TextStyle {
 pub(crate) fn rise(e: El, index: usize, step_ms: f32) -> El {
     let enter = Transition::offset(0.0, 10.0)
         .combined(Transition::opacity())
-        .springs(SpringPair::new(Spring::new(0.45, 0.0), Spring::NONE));
+        .springs(SpringPair::new(Spring::new(0.3, 0.0), Spring::NONE));
     e.transition(enter).enter_delay(index.min(6) as f32 * step_ms / 1000.0)
 }
 
-/// `animate-rise` with the default 45 ms step.
+/// `animate-rise` with the default 30 ms step.
 pub(crate) fn rise_at(e: El, index: usize) -> El {
-    rise(e, index, 45.0)
+    rise(e, index, 30.0)
+}
+
+// ---------------------------------------------------------------- bottom sheets
+
+/// How far (points) a sheet must be pulled down, or how fast (points/s) flicked, to be dismissed.
+const SHEET_DISMISS_DISTANCE: f32 = 110.0;
+const SHEET_DISMISS_VELOCITY: f32 = 700.0;
+
+/// Everything a bottom sheet needs from its screen: the scrim, the slide-up/slide-down motion and
+/// the swipe-down-to-dismiss gesture. `panel` is the sheet itself; `dy` is how far the user has
+/// pulled it down right now (kept in state by `set_dy`); `close` is the same close function Back
+/// and the Cancel button use, so every way out slides the sheet down.
+pub(crate) fn sheet_shell(
+    backdrop_key: &str,
+    slot_key: &str,
+    panel: El,
+    dy: f32,
+    win_h: f32,
+    close: fn(&mut State),
+    set_dy: fn(&mut State, f32),
+) -> El {
+    // The scrim fades with the sheet: the further it is pulled down, the lighter it gets.
+    let scrim = 0.45 * (1.0 - (dy / (win_h * 0.85)).clamp(0.0, 1.0));
+    let fade = Transition::opacity().springs(SpringPair::new(Spring::new(0.25, 0.0), Spring::new(0.2, 0.0)));
+    let slide = Transition::move_edge(Edge::Bottom)
+        .fade_last(0.01)
+        .springs(SpringPair::new(Spring::new(0.32, 0.0), Spring::new(0.24, 0.0)));
+    let panel = panel
+        .claims_drag_axis(false)
+        .on_drag(move |s: &mut State, d: &mut Drag, tx| match d.phase {
+            Phase::Down => {}
+            Phase::Move => set_dy(s, d.dy.max(0.0)),
+            Phase::Up => {
+                let dismiss = !d.cancelled() && (d.dy > SHEET_DISMISS_DISTANCE || d.velocity[1] > SHEET_DISMISS_VELOCITY);
+                if dismiss {
+                    // Keep the pulled-down position; the exit carries on from there.
+                    close(s);
+                } else {
+                    // Let go short of the threshold: spring back up.
+                    tx.animated();
+                    set_dy(s, 0.0);
+                }
+            }
+        });
+    el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .child(
+            el().key(backdrop_key.to_string())
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .fill(Color { r: 0.0, g: 0.0, b: 0.0, a: scrim })
+                .transition(fade)
+                .on_press(move |s: &mut State| close(s)),
+        )
+        .child(
+            el().key(slot_key.to_string())
+                .pin(Some(0.0), None, Some(0.0), Some(-dy))
+                .transition(slide)
+                .child(panel),
+        )
+}
+
+/// The grabber pill that tells you a sheet can be pulled down.
+pub(crate) fn sheet_grabber(p: &Pal) -> El {
+    el().w_full().h(20.0).center().child(el().w(36.0).h(4.0).radius(2.0).fill(p.border))
 }
 
 // ---------------------------------------------------------------- small widgets

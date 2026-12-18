@@ -63,6 +63,7 @@ fn blank_form(target: Option<String>, s: &State, then: Then) -> SubjectForm {
 impl State {
     pub(crate) fn open_subject_sheet(&mut self, target: Option<String>, then: Then) {
         self.toast = None;
+        self.subject_dy = 0.0;
         let keep = self.sform.as_ref().is_some_and(|f| f.target == target);
         if keep {
             if let Some(f) = &mut self.sform {
@@ -156,7 +157,7 @@ impl State {
     }
 }
 
-pub(crate) fn sheet(_s: &State, f: &SubjectForm, cx: &mut Cx<State>, p: &Pal) -> El {
+pub(crate) fn sheet(s: &State, f: &SubjectForm, cx: &mut Cx<State>, p: &Pal) -> El {
     let (_, win_h) = cx.window_size();
     let [_, _, safe_bottom, _] = cx.safe_area();
     let bottom_pad = safe_bottom.max(cx.keyboard_inset());
@@ -297,16 +298,21 @@ pub(crate) fn sheet(_s: &State, f: &SubjectForm, cx: &mut Cx<State>, p: &Pal) ->
         .pb(bottom_pad)
         .fill(p.elevated)
         .radius(24.0)
-        .child(el().w_full().h(56.0).px(20.0).center_y().child(text(title).font(heading(22.0)).color(p.fg)))
+        .child(sheet_grabber(p))
+        .child(el().w_full().h(44.0).px(20.0).center_y().child(text(title).font(heading(22.0)).color(p.fg)))
         .child(body_col)
         .child(footer)
         // Absorb taps on non-interactive parts of the panel so they don't reach the backdrop.
         .on_press(|_s: &mut State| {})
         .on_escape(|s: &mut State, _tx| s.close_subject_sheet());
 
-    el().key("subject-backdrop")
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .fill(Color { r: 0.0, g: 0.0, b: 0.0, a: 0.45 })
-        .on_press(|s: &mut State| s.close_subject_sheet())
-        .child(el().key("subject-slot").pin(Some(0.0), None, Some(0.0), Some(0.0)).child(panel))
+    sheet_shell(
+        "subject-backdrop",
+        "subject-slot",
+        panel,
+        s.subject_dy,
+        win_h,
+        |s: &mut State| s.close_subject_sheet(),
+        |s: &mut State, dy| s.subject_dy = dy,
+    )
 }

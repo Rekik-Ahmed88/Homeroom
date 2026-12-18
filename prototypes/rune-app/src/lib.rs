@@ -35,7 +35,7 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use rune::{App, AppHandle, AppSpec, Color, Cx, El, LocalTime, Tx, WakeKey, col, el, row, spacer, text};
+use rune::{Drag, Phase, App, AppHandle, AppSpec, Color, Cx, El, LocalTime, Tx, WakeKey, col, el, row, spacer, text};
 
 use date::Date;
 use exams::ExamForm;
@@ -113,6 +113,9 @@ pub(crate) struct State {
     filter: Filter,
     subject_filter: Option<String>,
     sheet_open: bool,
+    /// How far (points) the user is currently pulling the topmost main sheet down / the subject sheet down.
+    sheet_dy: f32,
+    subject_dy: f32,
     /// The draft, and which entry it belongs to (`None` = no draft; init on next open).
     form: Option<Form>,
 
@@ -242,6 +245,8 @@ impl State {
             filter: Filter::Open,
             subject_filter: None,
             sheet_open: false,
+            sheet_dy: 0.0,
+            subject_dy: 0.0,
             form: None,
             selected_day: (today.weekday() as u8).min(4),
             period_sheet: false,
@@ -378,6 +383,19 @@ fn nav_item(key: &'static str, label: &'static str, icon_name: &'static str, on:
         .child(text(label).font(label_style()).color(tone))
 }
 
+/// The five bar tabs, left to right.
+const BAR_TABS: [Tab; 5] = [Tab::Today, Tab::Timetable, Tab::Homework, Tab::Exams, Tab::Attendance];
+/// A finger has to travel this far along the bar before it counts as a swipe rather than a tap.
+const SWIPE_SLOP: f32 = 8.0;
+
+/// The tab under `x` (points from the bar's left edge) on a bar `w` wide: five equal zones inside
+/// the bar's 4-point padding, clamped so a finger past either end still picks the first or last.
+pub(crate) fn tab_at(x: f32, w: f32) -> Tab {
+    let zone = ((w - 8.0) / BAR_TABS.len() as f32).max(1.0);
+    let i = ((x - 4.0) / zone).floor().clamp(0.0, (BAR_TABS.len() - 1) as f32);
+    BAR_TABS[i as usize]
+}
+
 /// How far the bottom of a scrolling screen must stay clear of the floating bar.
 pub(crate) fn nav_clear(bottom: f32) -> f32 {
     NAV_H + 2.0 * NAV_GAP + bottom
@@ -437,7 +455,19 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(nav_item("nav-timetable", "Timetable", "calendar-days", s.tab == Tab::Timetable, &p).on_press(|s: &mut State| s.go(Tab::Timetable)))
         .child(nav_item("nav-homework", "Homework", "book-open", s.tab == Tab::Homework, &p).on_press(|s: &mut State| s.go(Tab::Homework)))
         .child(nav_item("nav-exams", "Exams", "graduation-cap", s.tab == Tab::Exams, &p).on_press(|s: &mut State| s.go(Tab::Exams)))
-        .child(nav_item("nav-attendance", "Attendance", "clipboard-check", s.tab == Tab::Attendance, &p).on_press(|s: &mut State| s.go(Tab::Attendance)));
+        .child(nav_item("nav-attendance", "Attendance", "clipboard-check", s.tab == Tab::Attendance, &p).on_press(|s: &mut State| s.go(Tab::Attendance)))
+        // Slide a finger along the bar and the tab under it opens, as in the Claude app. Taps still
+        // go to the item they land on; a drag that starts on an item takes over from its press.
+        .claims_drag_axis(true)
+        .on_drag(|s: &mut State, d: &mut Drag, _tx| {
+            let swiping = d.dx.abs() > SWIPE_SLOP && !(d.phase == Phase::Up && d.cancelled());
+            if swiping && d.phase != Phase::Down {
+                let tab = tab_at(d.x, d.w);
+                if s.tab != tab {
+                    s.go(tab);
+                }
+            }
+        });
 
     let page = col()
         .key("page")
