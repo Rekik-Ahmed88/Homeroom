@@ -205,8 +205,21 @@ pub(crate) fn sheet_grabber(p: &Pal) -> El {
 
 // ---------------------------------------------------------------- small widgets
 
+/// Pointer feedback: a lighter fill (or brightness) under the mouse and a hand cursor. Desktop only:
+/// a phone has no pointer, and a touch shouldn't leave an element lit.
+pub(crate) fn hoverable(e: El, hover_fill: Option<Color>, brightness: f32) -> El {
+    if cfg!(target_os = "android") {
+        return e;
+    }
+    let e = e.hover_brightness(brightness).cursor(Cursor::Pointer);
+    match hover_fill {
+        Some(c) => e.hover_fill(c),
+        None => e,
+    }
+}
+
 pub(crate) fn button(key: String, caption: &str, filled: bool, p: &Pal) -> El {
-    el().key(key)
+    let b = el().key(key)
         .role("button")
         .label(caption.to_string())
         .focusable(true)
@@ -215,15 +228,13 @@ pub(crate) fn button(key: String, caption: &str, filled: bool, p: &Pal) -> El {
         .radius(12.0)
         .center()
         .fill(if filled { p.primary } else { Color::TRANSPARENT })
-        .hover_brightness(if filled { 1.12 } else { 1.0 })
-        .hover_fill(if filled { p.primary } else { p.surface })
-        .cursor(Cursor::Pointer)
         .border(if filled { 0.0 } else { 1.0 }, p.border)
-        .child(text(caption.to_string()).font(label_style()).color(if filled { p.primary_fg } else { p.fg }))
+        .child(text(caption.to_string()).font(label_style()).color(if filled { p.primary_fg } else { p.fg }));
+    hoverable(b, (!filled).then_some(p.surface), if filled { 1.12 } else { 1.0 })
 }
 
 pub(crate) fn chip(key: String, caption: &str, on: bool, p: &Pal) -> El {
-    el().key(key)
+    let c = el().key(key)
         .role("button")
         .label(caption.to_string())
         .focusable(true)
@@ -232,9 +243,8 @@ pub(crate) fn chip(key: String, caption: &str, on: bool, p: &Pal) -> El {
         .radius(18.0)
         .center()
         .fill(if on { p.primary } else { p.surface })
-        .hover_brightness(1.08)
-        .cursor(Cursor::Pointer)
-        .child(text(caption.to_string()).font(small()).color(if on { p.primary_fg } else { p.fg }))
+        .child(text(caption.to_string()).font(small()).color(if on { p.primary_fg } else { p.fg }));
+    hoverable(c, None, 1.08)
 }
 
 pub(crate) fn badge(caption: String, tone: Color) -> El {

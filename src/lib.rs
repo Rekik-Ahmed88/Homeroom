@@ -50,7 +50,7 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use rune::{Cursor, Drag, KeyEvent, Phase, App, AppHandle, AppSpec, Color, Cx, El, LocalTime, Tx, WakeKey, col, el, row, spacer, text};
+use rune::{Drag, KeyEvent, Phase, App, AppHandle, AppSpec, Color, Cx, El, LocalTime, Tx, WakeKey, col, el, row, spacer, text};
 
 use date::Date;
 use exams::ExamForm;
@@ -73,9 +73,9 @@ pub(crate) const NAV_H: f32 = 64.0;
 pub(crate) const NAV_GAP: f32 = 12.0;
 /// The slim header above every screen (title and settings gear).
 const HEADER_H: f32 = 52.0;
-/// A window this wide (points) or wider gets the desktop layout: a sidebar instead of the floating
-/// bar, a centred column, dialogs instead of sheets. Narrower (a phone, a narrowed window) keeps the
-/// phone layout.
+/// A desktop window this wide (points) or wider gets the desktop layout: a sidebar instead of the
+/// floating bar, a centred column, dialogs instead of sheets. Narrower (a narrowed window) keeps the
+/// phone layout, and Android always does.
 pub(crate) const WIDE_AT: f32 = 820.0;
 const SIDEBAR_W: f32 = 232.0;
 /// Widest a screen's content gets on a wide window (the timetable grid can use more).
@@ -429,7 +429,7 @@ fn nav_item(key: &'static str, label: &'static str, icon_name: &'static str, on:
 /// A sidebar entry: icon, name, and the shortcut that opens it.
 fn side_item(key: &'static str, label: &'static str, icon_name: &'static str, shortcut: &str, on: bool, p: &Pal) -> El {
     let (stroke, tone) = if on { (2.2, p.fg) } else { (1.7, p.muted) };
-    row()
+    let item = row()
         .key(key)
         .role("tab")
         .label(label)
@@ -443,12 +443,11 @@ fn side_item(key: &'static str, label: &'static str, icon_name: &'static str, sh
         .radius(12.0)
         .fill(if on { p.elevated } else { Color::TRANSPARENT })
         .border(1.0, if on { p.border } else { Color::TRANSPARENT })
-        .hover_fill(p.elevated)
-        .cursor(Cursor::Pointer)
         .child(icons::icon_weight(icon_name, 22.0, stroke).color(tone))
         .child(text(label).font(if on { medium(15.0) } else { body() }).color(tone))
         .child(spacer())
-        .child(text(format!("{MOD}{shortcut}")).font(small()).color(p.subtle))
+        .child(text(format!("{MOD}{shortcut}")).font(small()).color(p.subtle));
+    hoverable(item, Some(p.elevated), 1.0)
 }
 
 /// What Rune's `Command` key is called on this system.
@@ -541,7 +540,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let mut p = pal(dark);
     let [top, right, bottom, left] = cx.safe_area();
     let (win_w, _) = cx.window_size();
-    let wide = win_w >= WIDE_AT;
+    // The desktop app only: a phone turned sideways keeps the phone layout (its sheets sit above the keyboard).
+    let wide = !cfg!(target_os = "android") && win_w >= WIDE_AT;
     p.clear = nav_clear(bottom);
     if wide {
         let max = if s.tab == Tab::Timetable { TIMETABLE_W } else { COLUMN_W };

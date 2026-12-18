@@ -298,7 +298,7 @@ Ported from `src-tauri/src/sync.rs`, `src/lib/sync.ts` and `src/lib/merge.ts` at
 
 ## Desktop layout
 
-One `view`, two shells, chosen by the window width (`cx.window_size()`, `WIDE_AT` = 820 points; the window can be resized across it, and a tablet gets it too):
+One `view`, two shells, chosen by the window width (`cx.window_size()`, `WIDE_AT` = 820 points; the window can be resized across it). The desktop app only: Android never gets the wide shell, even sideways, because a phone's sheets have to sit above the keyboard):
 
 - **Pal carries the layout.** `Pal.wide` and `Pal.gutter` (left/right padding of a screen: 20 on a phone, whatever centres a `COLUMN_W` = 720 column beside the sidebar, `TIMETABLE_W` = 1080 for the grid, never under 28) are what the screens read, so no screen knows about the sidebar: the six screen-level scroll columns use `px(p.gutter)` instead of `px(20.0)`. The scroll view still spans the window, so the wheel works over the margins.
 - **Sidebar** (`wide_shell`, `side_item`): app name, the five tabs, Settings at the bottom, each with its shortcut. The same keys as the phone bar (`nav-today` …, `nav-settings`) so tests and `go()` are shared; the header gear, the floating bar, the swipe gesture and `NAV_H` clearances are phone-only (`p.clear` is 32 on a wide window).

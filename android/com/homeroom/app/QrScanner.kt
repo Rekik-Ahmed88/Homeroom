@@ -138,19 +138,24 @@ class QrScanner(private val activity: HomeroomActivity) {
             dir.mkdirs()
             val frameFile = File(dir, "scan-frame.raw")
             val (w, h) = size.width to size.height
-            cam.setPreviewCallback { data, _ ->
-                val now = SystemClock.uptimeMillis()
-                if (live && now - lastFrame >= FRAME_GAP_MS && data.size >= w * h) {
-                    lastFrame = now
-                    try {
+            // One buffer, handed back when the frame is dealt with: while a decode runs the camera has
+            // nothing to fill and drops frames, so a slow phone can't build a queue of them.
+            cam.addCallbackBuffer(ByteArray(w * h * 3 / 2))
+            cam.setPreviewCallbackWithBuffer { data, c ->
+                try {
+                    val now = SystemClock.uptimeMillis()
+                    if (live && now - lastFrame >= FRAME_GAP_MS && data.size >= w * h) {
+                        lastFrame = now
                         frameFile.writeBytes(data.copyOfRange(0, w * h)) // the brightness plane
                         when (activity.decodeFrame(w, h)) {
                             1 -> ui.post { close() }
                             2 -> ui.post { hint.text = FOREIGN }
                             else -> {}
                         }
-                    } catch (e: Exception) {
                     }
+                } catch (e: Exception) {
+                } finally {
+                    if (live) c.addCallbackBuffer(data)
                 }
             }
             camera = cam
@@ -189,7 +194,7 @@ class QrScanner(private val activity: HomeroomActivity) {
                 val cam = camera
                 camera = null
                 try {
-                    cam?.setPreviewCallback(null)
+                    cam?.setPreviewCallbackWithBuffer(null)
                     cam?.stopPreview()
                     cam?.release()
                 } catch (e: Exception) {
