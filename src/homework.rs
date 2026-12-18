@@ -502,8 +502,8 @@ pub(crate) fn sheet(s: &State, f: &Form, cx: &mut Cx<State>, p: &Pal) -> El {
         .on_escape(|s: &mut State, _tx| s.close_sheet());
 
     sheet_shell(
-        "backdrop",
-        "sheet-slot",
+        p,
+        ("backdrop", "sheet-slot"),
         panel,
         s.sheet_dy,
         win_h,
@@ -582,7 +582,7 @@ pub(crate) fn screen(s: &State, p: &Pal) -> El {
         .grow(1.0)
         .shrink()
         .min_h(0.0)
-        .px(20.0)
+        .px(p.gutter)
         .pt(4.0)
         .gap(16.0)
         .child(rise_at(header, 0))

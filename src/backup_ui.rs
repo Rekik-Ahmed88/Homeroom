@@ -204,6 +204,7 @@ pub(crate) fn dialog(s: &State, pending: &PendingImport, _cx: &mut Cx<State>, p:
         .role("dialog")
         .label("Replace this device's data?")
         .w_full()
+        .max_w(480.0)
         .gap(14.0)
         .px(20.0)
         .py(20.0)

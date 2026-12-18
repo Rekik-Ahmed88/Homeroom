@@ -43,6 +43,8 @@ Download from the [Releases](../../releases) page:
 - **Linux**: the AppImage, or the tarball.
 - **Windows**: the setup `.exe`, or the zip.
 
+On a desktop the window opens at 1080×760 with a **sidebar** (the five tabs and Settings) instead of the phone's floating bar, content in a centred column (the timetable gets a wider one), and sheets as centred dialogs (click outside or press Esc to close). Shortcuts: `Ctrl 1`–`5` open the tabs, `Ctrl ,` Settings, `Ctrl N` a new homework item, exam or class (`⌘` on a Mac). Narrow the window below 820 points and it turns into the phone layout.
+
 ### Coming from the Tauri versions (0.1.x)
 
 The new app cannot read the old app's browser storage. Before updating, in the old app open Settings → Backup → **Export**, and after installing the new one use Settings → Backup → **Import…** and pick that file.

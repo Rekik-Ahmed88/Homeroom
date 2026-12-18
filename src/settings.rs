@@ -398,7 +398,7 @@ pub(crate) fn screen(s: &State, p: &Pal) -> El {
         .shrink()
         .min_h(0.0)
         .scroll(ScrollSpec { stick_bottom: false })
-        .px(20.0)
+        .px(p.gutter)
         .pt(4.0)
         .pb(p.clear + 16.0)
         .gap(16.0)

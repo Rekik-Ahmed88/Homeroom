@@ -1,7 +1,7 @@
 //! Palette (matches src/styles.css) and small widgets shared by the screens.
 
 use rune::tok::TextStyle;
-use rune::{Color, Drag, Edge, El, Family, Phase, Spring, SpringPair, Transition, col, el, row, spacer, text};
+use rune::{Color, Cursor, Drag, Edge, El, Family, Phase, Spring, SpringPair, Transition, col, el, row, spacer, text};
 
 use crate::State;
 use crate::model::{Data, Priority, SubjectColor};
@@ -24,6 +24,10 @@ pub(crate) struct Pal {
     pub(crate) dark: bool,
     /// How far the bottom of a scrolling screen must stay clear of the floating tab bar.
     pub(crate) clear: f32,
+    /// A wide window (desktop): sidebar instead of the floating bar, centred column, dialogs instead of sheets.
+    pub(crate) wide: bool,
+    /// Left and right padding of a screen: 20 on a phone, whatever centres the column on a wide window.
+    pub(crate) gutter: f32,
 }
 
 pub(crate) fn pal(dark: bool) -> Pal {
@@ -43,6 +47,8 @@ pub(crate) fn pal(dark: bool) -> Pal {
             success: Color::srgb(0x8fb598),
             dark,
             clear: 0.0,
+            wide: false,
+            gutter: 20.0,
         }
     } else {
         Pal {
@@ -60,6 +66,8 @@ pub(crate) fn pal(dark: bool) -> Pal {
             success: Color::srgb(0x3d5a45),
             dark,
             clear: 0.0,
+            wide: false,
+            gutter: 20.0,
         }
     }
 }
@@ -123,8 +131,8 @@ const SHEET_DISMISS_VELOCITY: f32 = 700.0;
 /// pulled it down right now (kept in state by `set_dy`); `close` is the same close function Back
 /// and the Cancel button use, so every way out slides the sheet down.
 pub(crate) fn sheet_shell(
-    backdrop_key: &str,
-    slot_key: &str,
+    p: &Pal,
+    (backdrop_key, slot_key): (&str, &str),
     panel: El,
     dy: f32,
     win_h: f32,
@@ -132,8 +140,21 @@ pub(crate) fn sheet_shell(
     set_dy: fn(&mut State, f32),
 ) -> El {
     // The scrim fades with the sheet: the further it is pulled down, the lighter it gets.
-    let scrim = 0.45 * (1.0 - (dy / (win_h * 0.85)).clamp(0.0, 1.0));
     let fade = Transition::opacity().springs(SpringPair::new(Spring::new(0.32, 0.0), Spring::new(0.32, 0.0)));
+    if p.wide {
+        // A centred dialog on a wide window: no pulling it down, a click outside closes it.
+        let _ = slot_key;
+        let panel = panel.w(DIALOG_W).h((win_h * 0.85).min(DIALOG_MAX_H)).radius(20.0).on_press(|_s: &mut State| {});
+        return el()
+            .key(backdrop_key.to_string())
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .fill(Color { r: 0.0, g: 0.0, b: 0.0, a: 0.45 })
+            .center()
+            .transition(fade)
+            .on_press(move |s: &mut State| close(s))
+            .child(panel);
+    }
+    let scrim = 0.45 * (1.0 - (dy / (win_h * 0.85)).clamp(0.0, 1.0));
     let slide = Transition::move_edge(Edge::Bottom)
         .fade_last(0.01)
         .springs(SpringPair::new(Spring::new(0.32, 0.0), Spring::new(0.32, 0.0)));
@@ -170,8 +191,15 @@ pub(crate) fn sheet_shell(
         )
 }
 
-/// The grabber pill that tells you a sheet can be pulled down.
+/// A wide window's dialog: this wide, and at most this tall.
+const DIALOG_W: f32 = 560.0;
+const DIALOG_MAX_H: f32 = 720.0;
+
+/// The grabber pill that tells you a sheet can be pulled down (a dialog has nothing to pull: a margin).
 pub(crate) fn sheet_grabber(p: &Pal) -> El {
+    if p.wide {
+        return el().w_full().h(12.0);
+    }
     el().w_full().h(20.0).center().child(el().w(36.0).h(4.0).radius(2.0).fill(p.border))
 }
 
@@ -187,6 +215,9 @@ pub(crate) fn button(key: String, caption: &str, filled: bool, p: &Pal) -> El {
         .radius(12.0)
         .center()
         .fill(if filled { p.primary } else { Color::TRANSPARENT })
+        .hover_brightness(if filled { 1.12 } else { 1.0 })
+        .hover_fill(if filled { p.primary } else { p.surface })
+        .cursor(Cursor::Pointer)
         .border(if filled { 0.0 } else { 1.0 }, p.border)
         .child(text(caption.to_string()).font(label_style()).color(if filled { p.primary_fg } else { p.fg }))
 }
@@ -201,6 +232,8 @@ pub(crate) fn chip(key: String, caption: &str, on: bool, p: &Pal) -> El {
         .radius(18.0)
         .center()
         .fill(if on { p.primary } else { p.surface })
+        .hover_brightness(1.08)
+        .cursor(Cursor::Pointer)
         .child(text(caption.to_string()).font(small()).color(if on { p.primary_fg } else { p.fg }))
 }
 

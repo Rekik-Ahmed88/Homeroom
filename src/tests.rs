@@ -2149,3 +2149,89 @@ fn the_settings_card_follows_a_pairing_through_the_first_sync_question() {
     assert!(has(&rt, "sync-join") && !has(&rt, "sync-now"));
     host.sync_host_stop();
 }
+
+// ---------------------------------------------------------------- desktop layout
+
+fn wide_app() -> Runtime<State> {
+    let mut rt = Runtime::new(State::new(model::sample(today()), today(), None), view, (1080.0, 760.0), Env::new(false, 1.0));
+    rt.frame(0.0);
+    rt
+}
+
+fn press(rt: &mut Runtime<State>, c: char) {
+    rt.key(KeyEvent { key: Key::Command(c), mods: Mods { cmd: true, ctrl: true, ..Mods::default() } });
+    for _ in 0..30 {
+        rt.frame(1.0 / 60.0);
+    }
+}
+
+#[test]
+fn a_wide_window_has_a_sidebar_and_a_centred_column() {
+    let mut rt = wide_app();
+    assert!(has(&rt, "sidebar") && !has(&rt, "nav"), "sidebar instead of the floating bar");
+    let ([x, _, w, _], _) = rt.presented("nav-homework").expect("sidebar entry");
+    assert!(x + w < SIDEBAR_W, "inside the sidebar");
+    assert!(!has(&rt, "nav-settings") || rt.presented("nav-settings").unwrap().0[0] < SIDEBAR_W, "settings lives in the sidebar too");
+    tap(&mut rt, "nav-homework");
+    assert_eq!(rt.state.tab, Tab::Homework);
+    let ([cx, _, cw, _], _) = rt.presented("card-h1").expect("a card");
+    assert!((cw - COLUMN_W).abs() < 2.0, "the column stops at its maximum: {cw}");
+    let middle = SIDEBAR_W + 1.0 + (1080.0 - SIDEBAR_W - 1.0) / 2.0;
+    assert!((cx + cw / 2.0 - middle).abs() < 2.0, "and is centred beside the sidebar: {}", cx + cw / 2.0);
+    // The timetable gets the wider column.
+    tap(&mut rt, "nav-timetable");
+    let ([_, _, gw, _], _) = rt.presented("timetable-screen").expect("timetable");
+    assert!(gw > COLUMN_W + 100.0, "the grid uses more room: {gw}");
+}
+
+#[test]
+fn narrowing_the_window_brings_the_phone_layout_back() {
+    let mut rt = wide_app();
+    rt.set_viewport((WIDE_AT - 20.0, 760.0), 1.0);
+    rt.frame(1.0 / 60.0);
+    assert!(has(&rt, "nav") && !has(&rt, "sidebar"));
+    rt.set_viewport((1080.0, 760.0), 1.0);
+    rt.frame(1.0 / 30.0);
+    assert!(has(&rt, "sidebar") && !has(&rt, "nav"));
+}
+
+#[test]
+fn on_a_wide_window_a_sheet_is_a_centred_dialog() {
+    let mut rt = wide_app();
+    tap(&mut rt, "nav-homework");
+    tap(&mut rt, "add");
+    assert!(rt.state.sheet_open);
+    let ([x, y, w, h], _) = rt.presented("sheet").expect("dialog");
+    assert!((w - 560.0).abs() < 1.0 && (x + w / 2.0 - 540.0).abs() < 2.0, "560 wide, centred: {x} {w}");
+    assert!(y > 10.0 && y + h < 750.0, "floating, not docked to the bottom: {y} {h}");
+    // A click inside keeps it open; one outside closes it.
+    rt.pointer_down(x + w / 2.0, y + 20.0);
+    rt.pointer_up(x + w / 2.0, y + 20.0);
+    rt.frame(1.0 / 60.0);
+    assert!(rt.state.sheet_open);
+    rt.pointer_down(5.0, 5.0);
+    rt.pointer_up(5.0, 5.0);
+    rt.frame(1.0 / 60.0);
+    assert!(!rt.state.sheet_open);
+}
+
+#[test]
+fn keyboard_shortcuts_switch_tabs_and_add_things() {
+    let mut rt = wide_app();
+    rt.on_key = Some(on_key);
+    press(&mut rt, '3');
+    assert_eq!(rt.state.tab, Tab::Homework);
+    press(&mut rt, '2');
+    assert_eq!(rt.state.tab, Tab::Timetable);
+    press(&mut rt, ',');
+    assert_eq!(rt.state.tab, Tab::Settings);
+    press(&mut rt, ',');
+    assert_eq!(rt.state.tab, Tab::Timetable, "again goes back");
+    press(&mut rt, '3');
+    press(&mut rt, 'n');
+    assert!(rt.state.sheet_open, "Ctrl+N on Homework adds homework");
+    press(&mut rt, '4');
+    assert_eq!(rt.state.tab, Tab::Homework, "tabs don't change under an open sheet");
+    press(&mut rt, 'n');
+    assert!(rt.state.sheet_open);
+}
