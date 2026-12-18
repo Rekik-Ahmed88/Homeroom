@@ -1,0 +1,9 @@
+[android]
+# applicationId, versionCode and versionName come from AndroidManifest.xml.
+sources = ["android"]
+
+[bundle]
+name = "Homeroom"
+id = "com.homeroom.app"
+icon = "assets/icon.png"
+category = "Education"

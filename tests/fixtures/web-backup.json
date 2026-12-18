@@ -1,0 +1,959 @@
+{
+  "format": "homeroom-backup",
+  "version": 1,
+  "exportedAt": "2026-03-11T10:00:00.000Z",
+  "data": {
+    "semesters": [
+      {
+        "id": "sem-sample",
+        "name": "Semester 1"
+      },
+      {
+        "id": "sem-old",
+        "name": "Semester 0 (autumn)"
+      }
+    ],
+    "activeSemesterId": "sem-sample",
+    "subjects": [
+      {
+        "id": "sub-math",
+        "name": "Mathematics",
+        "courseCode": "MATH-115",
+        "color": "slate",
+        "teacher": "Ms. Chen",
+        "semesterId": "sem-sample",
+        "attendanceTarget": 75
+      },
+      {
+        "id": "sub-eng",
+        "name": "English",
+        "courseCode": "ENG-102",
+        "color": "clay",
+        "teacher": "Mr. Hale",
+        "semesterId": "sem-sample",
+        "attendanceTarget": 75
+      },
+      {
+        "id": "sub-phy",
+        "name": "Physics",
+        "courseCode": "PHY-201",
+        "color": "sea",
+        "teacher": "Dr. Okonkwo",
+        "semesterId": "sem-sample",
+        "attendanceTarget": 75
+      },
+      {
+        "id": "sub-his",
+        "name": "History",
+        "courseCode": "HIS-110",
+        "color": "wine",
+        "teacher": "Ms. Voss",
+        "semesterId": "sem-sample",
+        "attendanceTarget": 75
+      },
+      {
+        "id": "sub-cs",
+        "name": "Computer Science",
+        "courseCode": "CS-230",
+        "color": "ink",
+        "teacher": "Mr. Patel",
+        "semesterId": "sem-sample",
+        "attendanceTarget": 75
+      },
+      {
+        "id": "sub-chem",
+        "name": "Chemistry",
+        "courseCode": "CHEM-120",
+        "color": "olive",
+        "teacher": "Dr. Ruiz",
+        "semesterId": "sem-sample",
+        "attendanceTarget": 75
+      },
+      {
+        "id": "sub-pe",
+        "name": "Physical Education",
+        "courseCode": "",
+        "color": "pine",
+        "teacher": "Coach Ellis",
+        "semesterId": "sem-sample",
+        "attendanceTarget": 75
+      },
+      {
+        "id": "sub-art",
+        "name": "Art",
+        "courseCode": "ART-101",
+        "color": "dusk",
+        "teacher": "Ms. Lind",
+        "semesterId": "sem-old",
+        "attendanceTarget": 80,
+        "futureSubjectField": {
+          "a": 1
+        }
+      }
+    ],
+    "periods": [
+      {
+        "id": "p1",
+        "subjectId": "sub-math",
+        "day": 0,
+        "start": "09:00",
+        "end": "10:00",
+        "room": "214"
+      },
+      {
+        "id": "p2",
+        "subjectId": "sub-eng",
+        "day": 0,
+        "start": "10:15",
+        "end": "11:15",
+        "room": "108"
+      },
+      {
+        "id": "p3",
+        "subjectId": "sub-phy",
+        "day": 0,
+        "start": "11:30",
+        "end": "12:30",
+        "room": "Lab 2"
+      },
+      {
+        "id": "p4",
+        "subjectId": "sub-his",
+        "day": 0,
+        "start": "13:30",
+        "end": "14:30",
+        "room": "305"
+      },
+      {
+        "id": "p5",
+        "subjectId": "sub-cs",
+        "day": 1,
+        "start": "09:00",
+        "end": "10:00",
+        "room": "Lab 4"
+      },
+      {
+        "id": "p6",
+        "subjectId": "sub-math",
+        "day": 1,
+        "start": "10:15",
+        "end": "11:15",
+        "room": "214"
+      },
+      {
+        "id": "p7",
+        "subjectId": "sub-chem",
+        "day": 1,
+        "start": "11:30",
+        "end": "12:30",
+        "room": "Lab 1"
+      },
+      {
+        "id": "p8",
+        "subjectId": "sub-pe",
+        "day": 1,
+        "start": "13:30",
+        "end": "14:30",
+        "room": "Gym"
+      },
+      {
+        "id": "p9",
+        "subjectId": "sub-eng",
+        "day": 2,
+        "start": "09:00",
+        "end": "10:00",
+        "room": "108"
+      },
+      {
+        "id": "p10",
+        "subjectId": "sub-phy",
+        "day": 2,
+        "start": "10:15",
+        "end": "11:15",
+        "room": "Lab 2"
+      },
+      {
+        "id": "p11",
+        "subjectId": "sub-math",
+        "day": 2,
+        "start": "11:30",
+        "end": "12:30",
+        "room": "214"
+      },
+      {
+        "id": "p12",
+        "subjectId": "sub-cs",
+        "day": 2,
+        "start": "13:30",
+        "end": "14:30",
+        "room": "Lab 4"
+      },
+      {
+        "id": "p13",
+        "subjectId": "sub-his",
+        "day": 3,
+        "start": "09:00",
+        "end": "10:00",
+        "room": "305"
+      },
+      {
+        "id": "p14",
+        "subjectId": "sub-chem",
+        "day": 3,
+        "start": "10:15",
+        "end": "11:15",
+        "room": "Lab 1"
+      },
+      {
+        "id": "p15",
+        "subjectId": "sub-eng",
+        "day": 3,
+        "start": "11:30",
+        "end": "12:30",
+        "room": "108"
+      },
+      {
+        "id": "p16",
+        "subjectId": "sub-phy",
+        "day": 3,
+        "start": "13:30",
+        "end": "14:30",
+        "room": "Lab 2"
+      },
+      {
+        "id": "p17",
+        "subjectId": "sub-math",
+        "day": 4,
+        "start": "09:00",
+        "end": "10:00",
+        "room": "214"
+      },
+      {
+        "id": "p18",
+        "subjectId": "sub-cs",
+        "day": 4,
+        "start": "10:15",
+        "end": "11:15",
+        "room": "Lab 4"
+      },
+      {
+        "id": "p19",
+        "subjectId": "sub-his",
+        "day": 4,
+        "start": "11:30",
+        "end": "12:30",
+        "room": "305"
+      },
+      {
+        "id": "per-art",
+        "subjectId": "sub-art",
+        "day": 2,
+        "start": "13:00",
+        "end": "14:00",
+        "room": "Studio"
+      }
+    ],
+    "homework": [
+      {
+        "id": "hw1",
+        "subjectId": "sub-eng",
+        "title": "Macbeth essay — act 3",
+        "notes": "1,200 words. Focus on ambition vs. fate. Quote at least four passages.",
+        "dueDate": "2026-03-10",
+        "priority": "high",
+        "done": false,
+        "reminderDaysBefore": null,
+        "createdAt": "2026-03-11"
+      },
+      {
+        "id": "hw2",
+        "subjectId": "sub-math",
+        "title": "Differentiation worksheet",
+        "notes": "Questions 4–12, skip the starred challenge if stuck.",
+        "dueDate": "2026-03-11",
+        "priority": "high",
+        "done": false,
+        "reminderDaysBefore": null,
+        "createdAt": "2026-03-11"
+      },
+      {
+        "id": "hw3",
+        "subjectId": "sub-phy",
+        "title": "Lab write-up: refraction",
+        "notes": "Include ray diagram and percentage error.",
+        "dueDate": "2026-03-13",
+        "priority": "medium",
+        "done": false,
+        "reminderDaysBefore": null,
+        "createdAt": "2026-03-11"
+      },
+      {
+        "id": "hw4",
+        "subjectId": "sub-cs",
+        "title": "Python sorting visualiser",
+        "notes": "Bubble vs merge. Screenshot the comparison chart.",
+        "dueDate": "2026-03-16",
+        "priority": "medium",
+        "done": false,
+        "reminderDaysBefore": null,
+        "createdAt": "2026-03-11"
+      },
+      {
+        "id": "hw5",
+        "subjectId": "sub-his",
+        "title": "Source analysis: 1914",
+        "notes": "Two primary sources from the pack.",
+        "dueDate": "2026-03-20",
+        "priority": "low",
+        "done": false,
+        "reminderDaysBefore": null,
+        "createdAt": "2026-03-11"
+      },
+      {
+        "id": "hw6",
+        "subjectId": "sub-chem",
+        "title": "Periodic trends recap",
+        "notes": "",
+        "dueDate": "2026-03-07",
+        "priority": "low",
+        "done": true,
+        "reminderDaysBefore": null,
+        "createdAt": "2026-03-11"
+      },
+      {
+        "id": "hw-art",
+        "subjectId": "sub-art",
+        "title": "Sketchbook",
+        "notes": "",
+        "dueDate": "2025-12-01",
+        "priority": "low",
+        "done": true,
+        "createdAt": "2025-11-20T08:00:00.000Z",
+        "reminderDaysBefore": null
+      }
+    ],
+    "exams": [
+      {
+        "id": "ex1",
+        "subjectId": "sub-math",
+        "title": "Differentiation test",
+        "notes": "Chapters 4–6, non-calculator section first.",
+        "date": "2026-02-27",
+        "score": 34,
+        "total": 40,
+        "reminderDaysBefore": null,
+        "createdAt": "2026-03-11"
+      },
+      {
+        "id": "ex2",
+        "subjectId": "sub-eng",
+        "title": "Macbeth close reading",
+        "notes": "",
+        "date": "2026-03-05",
+        "score": 28,
+        "total": 40,
+        "reminderDaysBefore": null,
+        "createdAt": "2026-03-11"
+      },
+      {
+        "id": "ex3",
+        "subjectId": "sub-phy",
+        "title": "Mechanics midterm",
+        "notes": "Formula sheet provided.",
+        "date": "2026-03-14",
+        "score": null,
+        "total": 60,
+        "reminderDaysBefore": null,
+        "createdAt": "2026-03-11"
+      },
+      {
+        "id": "ex4",
+        "subjectId": "sub-chem",
+        "title": "Moles & equations quiz",
+        "notes": "",
+        "date": "2026-03-19",
+        "score": null,
+        "total": 25,
+        "reminderDaysBefore": null,
+        "createdAt": "2026-03-11"
+      },
+      {
+        "id": "ex-art",
+        "subjectId": "sub-art",
+        "title": "Portfolio",
+        "notes": "n",
+        "date": "2025-12-10",
+        "score": 41.5,
+        "total": 50,
+        "createdAt": "2025-11-20T08:00:00.000Z",
+        "reminderDaysBefore": 3
+      }
+    ],
+    "attendance": [
+      {
+        "id": "att-2026-02-11-sub-eng",
+        "subjectId": "sub-eng",
+        "date": "2026-02-11",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-11-sub-phy",
+        "subjectId": "sub-phy",
+        "date": "2026-02-11",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-11-sub-math",
+        "subjectId": "sub-math",
+        "date": "2026-02-11",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-11-sub-cs",
+        "subjectId": "sub-cs",
+        "date": "2026-02-11",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-12-sub-his",
+        "subjectId": "sub-his",
+        "date": "2026-02-12",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-12-sub-chem",
+        "subjectId": "sub-chem",
+        "date": "2026-02-12",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-12-sub-eng",
+        "subjectId": "sub-eng",
+        "date": "2026-02-12",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-12-sub-phy",
+        "subjectId": "sub-phy",
+        "date": "2026-02-12",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-13-sub-math",
+        "subjectId": "sub-math",
+        "date": "2026-02-13",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-13-sub-cs",
+        "subjectId": "sub-cs",
+        "date": "2026-02-13",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-13-sub-his",
+        "subjectId": "sub-his",
+        "date": "2026-02-13",
+        "status": "late",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-16-sub-math",
+        "subjectId": "sub-math",
+        "date": "2026-02-16",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-16-sub-eng",
+        "subjectId": "sub-eng",
+        "date": "2026-02-16",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-16-sub-phy",
+        "subjectId": "sub-phy",
+        "date": "2026-02-16",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-16-sub-his",
+        "subjectId": "sub-his",
+        "date": "2026-02-16",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-17-sub-cs",
+        "subjectId": "sub-cs",
+        "date": "2026-02-17",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-17-sub-math",
+        "subjectId": "sub-math",
+        "date": "2026-02-17",
+        "status": "absent",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-17-sub-chem",
+        "subjectId": "sub-chem",
+        "date": "2026-02-17",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-17-sub-pe",
+        "subjectId": "sub-pe",
+        "date": "2026-02-17",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-18-sub-eng",
+        "subjectId": "sub-eng",
+        "date": "2026-02-18",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-18-sub-phy",
+        "subjectId": "sub-phy",
+        "date": "2026-02-18",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-18-sub-math",
+        "subjectId": "sub-math",
+        "date": "2026-02-18",
+        "status": "late",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-18-sub-cs",
+        "subjectId": "sub-cs",
+        "date": "2026-02-18",
+        "status": "excused",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-19-sub-his",
+        "subjectId": "sub-his",
+        "date": "2026-02-19",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-19-sub-chem",
+        "subjectId": "sub-chem",
+        "date": "2026-02-19",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-19-sub-eng",
+        "subjectId": "sub-eng",
+        "date": "2026-02-19",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-19-sub-phy",
+        "subjectId": "sub-phy",
+        "date": "2026-02-19",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-20-sub-math",
+        "subjectId": "sub-math",
+        "date": "2026-02-20",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-20-sub-cs",
+        "subjectId": "sub-cs",
+        "date": "2026-02-20",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-20-sub-his",
+        "subjectId": "sub-his",
+        "date": "2026-02-20",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-23-sub-math",
+        "subjectId": "sub-math",
+        "date": "2026-02-23",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-23-sub-eng",
+        "subjectId": "sub-eng",
+        "date": "2026-02-23",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-23-sub-phy",
+        "subjectId": "sub-phy",
+        "date": "2026-02-23",
+        "status": "late",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-23-sub-his",
+        "subjectId": "sub-his",
+        "date": "2026-02-23",
+        "status": "absent",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-24-sub-cs",
+        "subjectId": "sub-cs",
+        "date": "2026-02-24",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-24-sub-math",
+        "subjectId": "sub-math",
+        "date": "2026-02-24",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-24-sub-chem",
+        "subjectId": "sub-chem",
+        "date": "2026-02-24",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-24-sub-pe",
+        "subjectId": "sub-pe",
+        "date": "2026-02-24",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-25-sub-eng",
+        "subjectId": "sub-eng",
+        "date": "2026-02-25",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-25-sub-phy",
+        "subjectId": "sub-phy",
+        "date": "2026-02-25",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-25-sub-math",
+        "subjectId": "sub-math",
+        "date": "2026-02-25",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-25-sub-cs",
+        "subjectId": "sub-cs",
+        "date": "2026-02-25",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-26-sub-his",
+        "subjectId": "sub-his",
+        "date": "2026-02-26",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-26-sub-chem",
+        "subjectId": "sub-chem",
+        "date": "2026-02-26",
+        "status": "late",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-26-sub-eng",
+        "subjectId": "sub-eng",
+        "date": "2026-02-26",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-26-sub-phy",
+        "subjectId": "sub-phy",
+        "date": "2026-02-26",
+        "status": "excused",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-27-sub-math",
+        "subjectId": "sub-math",
+        "date": "2026-02-27",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-27-sub-cs",
+        "subjectId": "sub-cs",
+        "date": "2026-02-27",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-02-27-sub-his",
+        "subjectId": "sub-his",
+        "date": "2026-02-27",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-03-02-sub-math",
+        "subjectId": "sub-math",
+        "date": "2026-03-02",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-03-02-sub-eng",
+        "subjectId": "sub-eng",
+        "date": "2026-03-02",
+        "status": "absent",
+        "note": ""
+      },
+      {
+        "id": "att-2026-03-02-sub-phy",
+        "subjectId": "sub-phy",
+        "date": "2026-03-02",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-03-02-sub-his",
+        "subjectId": "sub-his",
+        "date": "2026-03-02",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-03-03-sub-cs",
+        "subjectId": "sub-cs",
+        "date": "2026-03-03",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-03-03-sub-math",
+        "subjectId": "sub-math",
+        "date": "2026-03-03",
+        "status": "late",
+        "note": ""
+      },
+      {
+        "id": "att-2026-03-03-sub-chem",
+        "subjectId": "sub-chem",
+        "date": "2026-03-03",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-03-03-sub-pe",
+        "subjectId": "sub-pe",
+        "date": "2026-03-03",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-03-04-sub-eng",
+        "subjectId": "sub-eng",
+        "date": "2026-03-04",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-03-04-sub-phy",
+        "subjectId": "sub-phy",
+        "date": "2026-03-04",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-03-04-sub-math",
+        "subjectId": "sub-math",
+        "date": "2026-03-04",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-03-04-sub-cs",
+        "subjectId": "sub-cs",
+        "date": "2026-03-04",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-03-05-sub-his",
+        "subjectId": "sub-his",
+        "date": "2026-03-05",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-03-05-sub-chem",
+        "subjectId": "sub-chem",
+        "date": "2026-03-05",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-03-05-sub-eng",
+        "subjectId": "sub-eng",
+        "date": "2026-03-05",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-03-05-sub-phy",
+        "subjectId": "sub-phy",
+        "date": "2026-03-05",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-03-06-sub-math",
+        "subjectId": "sub-math",
+        "date": "2026-03-06",
+        "status": "late",
+        "note": ""
+      },
+      {
+        "id": "att-2026-03-06-sub-cs",
+        "subjectId": "sub-cs",
+        "date": "2026-03-06",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-03-06-sub-his",
+        "subjectId": "sub-his",
+        "date": "2026-03-06",
+        "status": "absent",
+        "note": ""
+      },
+      {
+        "id": "att-2026-03-09-sub-math",
+        "subjectId": "sub-math",
+        "date": "2026-03-09",
+        "status": "excused",
+        "note": ""
+      },
+      {
+        "id": "att-2026-03-09-sub-eng",
+        "subjectId": "sub-eng",
+        "date": "2026-03-09",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-03-09-sub-phy",
+        "subjectId": "sub-phy",
+        "date": "2026-03-09",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-03-09-sub-his",
+        "subjectId": "sub-his",
+        "date": "2026-03-09",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-03-10-sub-cs",
+        "subjectId": "sub-cs",
+        "date": "2026-03-10",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-03-10-sub-math",
+        "subjectId": "sub-math",
+        "date": "2026-03-10",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-03-10-sub-chem",
+        "subjectId": "sub-chem",
+        "date": "2026-03-10",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-2026-03-10-sub-pe",
+        "subjectId": "sub-pe",
+        "date": "2026-03-10",
+        "status": "present",
+        "note": ""
+      },
+      {
+        "id": "att-art-1",
+        "subjectId": "sub-art",
+        "date": "2025-11-25",
+        "status": "excused",
+        "note": "flu"
+      }
+    ],
+    "settings": {
+      "studentName": "Alex Rivera",
+      "theme": "dark",
+      "sampleBannerDismissed": true,
+      "remindersEnabled": true,
+      "classReminderMinutes": null,
+      "homeworkReminderDays": 1,
+      "examReminderDays": 1,
+      "futureSetting": "keep me"
+    },
+    "tombstones": [
+      {
+        "id": "gone-1",
+        "at": 1760000000000
+      },
+      {
+        "id": "gone-2",
+        "at": 1760000001234
+      }
+    ],
+    "rev": 1773223200000,
+    "futureTopLevel": [
+      1,
+      2
+    ]
+  }
+}

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Status-bar icon of the reminder notifications: the app icon's notebook mark as a one-colour
+     silhouette (Android shows status-bar icons by their alpha only). Coordinates are the launcher
+     foreground's (432 x 432); the group crops the 160 x 160 square around the mark. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="160"
+    android:viewportHeight="160">
+    <group
+        android:translateX="-143"
+        android:translateY="-135.5">
+        <!-- the spine -->
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M162,148H186V283H162Z" />
+        <!-- the page, with its two windows cut out -->
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M190,148H274Q283,148 283,157V274Q283,283 274,283H190ZM216,189H270V216H216ZM216,243H270V270H216Z" />
+    </group>
+</vector>
