@@ -2102,6 +2102,10 @@ fn the_sync_card_starts_hosting_and_shows_the_code_to_type() {
     tap(&mut rt, "sync-host");
     wait_for(&mut rt, "the code", |rt| rt.state.sync.host.is_some());
     assert!(has(&rt, "sync-code-text") && has(&rt, "sync-host-info"));
+    if !rt.state.sync.host.as_ref().unwrap().addrs.is_empty() {
+        scroll_into_view(&mut rt, "sync-qr");
+        assert!(has(&rt, "sync-qr"), "a host with an address shows its QR code");
+    }
     let code = rt.state.sync.host.as_ref().unwrap().code.clone();
     assert_eq!(code.len(), 9);
     assert!(has(&rt, "sync-host-stop") && !has(&rt, "sync-host"));

@@ -42,11 +42,17 @@ hkdf = "0.12"
 sha2 = "0.10"
 getrandom = "0.3"
 if-addrs = "0.13"
+# The pairing QR code on the host (no image support: the card draws the modules itself).
+qrcode = { version = "0.14", default-features = false }
 
 # Desktop file dialogs for Export/Import (XDG portal / NSOpenPanel / IFileDialog). Android has its own
 # document picker built in, and this feature (desktop shell + D-Bus) stays off there.
 [target.'cfg(not(target_os = "android"))'.dependencies]
 rune = { git = "https://github.com/anomalyco/rune", rev = "c0afcc3f66b9b59cdaa91c6362d74f20266d15b7", default-features = false, features = ["native-file-dialog"] }
+
+# Reads the drawn QR code back in a test.
+[dev-dependencies]
+rqrr = "0.9"
 
 [profile.dev]
 debug = "line-tables-only"

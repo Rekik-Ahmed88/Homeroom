@@ -11,6 +11,7 @@ import java.io.File
  *    and what the dialog answered; Rune's own host does neither.
  *  - Closed-app reminders: arm the plan (`Background.kt`) whenever the app is left, and pass a tapped
  *    notification on to the Rust app.
+ *  - LAN sync: a scanned pairing QR code opens the app with a `homeroom-sync://` link.
  * The Rust side of the native calls is in `src/os.rs`.
  */
 class HomeroomActivity : RuneActivity() {
@@ -26,11 +27,14 @@ class HomeroomActivity : RuneActivity() {
             }
         }
         handleTap(intent)
+        handleLink(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         handleTap(intent)
+        handleLink(intent)
     }
 
     override fun onResume() {
@@ -73,6 +77,24 @@ class HomeroomActivity : RuneActivity() {
             val dir = Background.dir(applicationContext)
             dir.mkdirs()
             File(dir, "open-request.txt").writeText("$kind\t$id\n")
+            nativeOpenRequested()
+        } catch (e: Exception) {
+        }
+    }
+
+    /**
+     * The host's pairing QR code is a `homeroom-sync://pair?...` link; the phone's camera app opens it
+     * with this Activity. Hand it to the Rust app, which fills in the join form (it doesn't pair by
+     * itself: the person confirms).
+     */
+    private fun handleLink(intent: Intent?) {
+        val uri = intent?.data ?: return
+        if (intent.action != Intent.ACTION_VIEW || uri.scheme != "homeroom-sync") return
+        intent.data = null // once only: a rotation or a later resume must not re-run it
+        try {
+            val dir = Background.dir(applicationContext)
+            dir.mkdirs()
+            File(dir, "sync-link.txt").writeText(uri.toString())
             nativeOpenRequested()
         } catch (e: Exception) {
         }

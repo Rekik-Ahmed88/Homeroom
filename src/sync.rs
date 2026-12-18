@@ -120,6 +120,8 @@ pub(crate) struct Link {
     /// When the next debounced push goes out.
     pub push_due: Option<i64>,
     pub(crate) opened: bool,
+    /// Which of the host's addresses the QR code carries.
+    pub qr_idx: usize,
     /// The join form.
     pub addr_in: TextEdit,
     pub code_in: TextEdit,
@@ -165,6 +167,7 @@ impl Link {
             prompt: None,
             push_due: None,
             opened: false,
+            qr_idx: 0,
             addr_in: TextEdit::new(""),
             code_in: TextEdit::new(""),
         }
@@ -252,6 +255,51 @@ fn connect_known(net: &Arc<Net>, l: &GuestLink) -> Result<Connected, String> {
 pub(crate) fn normalize_addr(s: &str) -> String {
     let s = s.trim();
     if s.is_empty() || s.contains(':') { s.to_string() } else { format!("{s}:{}", net::PORT) }
+}
+
+/// What the host's QR code holds, and what a phone's camera app opens Homeroom with.
+pub(crate) fn pairing_link(addr: &str, code: &str) -> String {
+    format!("homeroom-sync://pair?addr={addr}&code={code}")
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = |c: u8| (c as char).to_digit(16);
+        match (b[i], b.get(i + 1).copied().and_then(hex), b.get(i + 2).copied().and_then(hex)) {
+            (b'%', Some(h), Some(l)) => {
+                out.push((h * 16 + l) as u8);
+                i += 3;
+            }
+            (c, ..) => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// The address and code in a pairing link, if it is one and both look right (an IP address, so a
+/// stray link can't send the app to a host name; eight characters of code).
+pub(crate) fn parse_pairing_link(text: &str) -> Option<(String, String)> {
+    let text = text.trim();
+    let head = "homeroom-sync://pair?";
+    let query = text.get(..head.len()).filter(|h| h.eq_ignore_ascii_case(head)).map(|_| &text[head.len()..])?;
+    let (mut addr, mut code) = (None, None);
+    for pair in query.split('&') {
+        match pair.split_once('=') {
+            Some(("addr", v)) => addr = Some(percent_decode(v)),
+            Some(("code", v)) => code = Some(percent_decode(v)),
+            _ => {}
+        }
+    }
+    let addr = normalize_addr(&addr?);
+    addr.parse::<std::net::SocketAddr>().ok()?;
+    let code = code?;
+    (net::norm_code(&code).len() == 8).then_some((addr, code))
 }
 
 fn envelope(t: &str, data: Option<&Data>) -> String {
@@ -616,6 +664,39 @@ impl State {
         }
     }
 
+    /// A pairing link arrived (the phone's camera opened the app from the host's QR code): fill in
+    /// the join form and let the person confirm. It doesn't pair by itself: a QR code from someone
+    /// else's screen would otherwise send this device's data to their host.
+    pub(crate) fn open_sync_link(&mut self, text: &str) {
+        let Some((addr, code)) = parse_pairing_link(text) else {
+            self.toast = Some("That isn't a Homeroom pairing code".into());
+            return;
+        };
+        if self.tab != crate::Tab::Settings {
+            self.prev_tab = self.tab;
+            self.tab = crate::Tab::Settings;
+        }
+        if self.sync.cfg.guest.is_some() {
+            self.toast = Some("This device is already paired: unpair it in Settings → Sync first".into());
+            return;
+        }
+        if self.sync.host.is_some() {
+            self.sync_host_stop();
+        }
+        self.sync.addr_in = TextEdit::new(addr);
+        self.sync.code_in = TextEdit::new(code);
+        self.sync.error = None;
+        self.toast = Some("Pairing details filled in: check them and tap Pair & sync".into());
+    }
+
+    /// A link Kotlin left in `sync-link.txt`.
+    pub(crate) fn check_sync_link(&mut self) {
+        let Some(file) = self.path.as_ref().map(|p| p.with_file_name("sync-link.txt")) else { return };
+        let Ok(text) = std::fs::read_to_string(&file) else { return };
+        let _ = std::fs::remove_file(&file);
+        self.open_sync_link(&text);
+    }
+
     pub(crate) fn sync_now(&mut self) {
         if self.sync.busy.is_some() || self.sync.prompt.is_some() {
             return;
@@ -904,6 +985,61 @@ mod tests {
         // Nothing of it is in what gets exported or synced.
         let exported = backup::export(&sample(today()), 0);
         assert!(!exported.contains("hostKeys") && !exported.contains("autoSync"));
+    }
+
+    #[test]
+    fn pairing_links_round_trip_and_refuse_nonsense() {
+        let link = pairing_link("192.168.1.24:8787", "K7QM-3WTE");
+        assert_eq!(link, "homeroom-sync://pair?addr=192.168.1.24:8787&code=K7QM-3WTE");
+        assert_eq!(parse_pairing_link(&link), Some(("192.168.1.24:8787".into(), "K7QM-3WTE".into())));
+        // The old app percent-encoded; a bare IP gets the default port; case and spaces don't matter.
+        assert_eq!(
+            parse_pairing_link(" HOMEROOM-SYNC://pair?addr=10.0.0.2%3A9000&code=k7qm%2D3wte\n"),
+            Some(("10.0.0.2:9000".into(), "k7qm-3wte".into()))
+        );
+        assert_eq!(parse_pairing_link("homeroom-sync://pair?addr=10.0.0.2&code=K7QM3WTE").unwrap().0, "10.0.0.2:8787");
+        for bad in [
+            "",
+            "https://example.com/?addr=10.0.0.2&code=K7QM-3WTE",
+            "homeroom-sync://pair?addr=10.0.0.2",
+            "homeroom-sync://pair?code=K7QM-3WTE",
+            "homeroom-sync://pair?addr=evil.example.com:8787&code=K7QM-3WTE",
+            "homeroom-sync://pair?addr=10.0.0.2&code=SHORT",
+        ] {
+            assert_eq!(parse_pairing_link(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_pairing_link_fills_the_form_but_never_pairs_by_itself() {
+        let mut s = device(sample(today()));
+        s.tab = crate::Tab::Today;
+        s.open_sync_link("homeroom-sync://pair?addr=192.168.1.24:8787&code=K7QM-3WTE");
+        assert!(s.tab == crate::Tab::Settings);
+        assert_eq!(s.sync.addr_in.text, "192.168.1.24:8787");
+        assert_eq!(s.sync.code_in.text, "K7QM-3WTE");
+        assert!(s.sync.busy.is_none() && s.sync.cfg.guest.is_none());
+        s.open_sync_link("homeroom-sync://pair?addr=nope");
+        assert_eq!(s.toast.as_deref(), Some("That isn't a Homeroom pairing code"));
+        assert_eq!(s.sync.addr_in.text, "192.168.1.24:8787", "a bad link changes nothing");
+        // Already paired: say so rather than replace the pairing.
+        s.sync.cfg.guest = Some(GuestLink { addr: "10.0.0.9:8787".into(), id: "00".repeat(8), key: "00".repeat(32) });
+        s.sync.addr_in = TextEdit::new("");
+        s.open_sync_link("homeroom-sync://pair?addr=192.168.1.24:8787&code=K7QM-3WTE");
+        assert!(s.sync.addr_in.text.is_empty() && s.toast.as_deref().is_some_and(|t| t.contains("already paired")));
+    }
+
+    #[test]
+    fn a_link_left_by_android_is_read_once() {
+        let dir = std::env::temp_dir().join(format!("homeroom-link-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut s = State::new(sample(today()), today(), Some(dir.join("homework.json")));
+        s.sync = Link::new(None, 0);
+        std::fs::write(dir.join("sync-link.txt"), "homeroom-sync://pair?addr=192.168.1.24:8787&code=K7QM-3WTE").unwrap();
+        s.check_sync_link();
+        assert_eq!(s.sync.code_in.text, "K7QM-3WTE");
+        assert!(!dir.join("sync-link.txt").exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

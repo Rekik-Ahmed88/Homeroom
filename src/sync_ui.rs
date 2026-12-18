@@ -2,7 +2,7 @@
 //! (`src/components/settings/sync-section.tsx` in the old app, minus the camera: the joining device
 //! types the address and code the host shows).
 
-use rune::{El, LocalTime, col, row, text, text_input};
+use rune::{Color, El, LocalTime, col, el, row, text, text_input};
 
 use crate::date::Date;
 use crate::State;
@@ -90,20 +90,85 @@ fn choice_panel(s: &State, p: &Pal) -> El {
     )
 }
 
-/// What the host shows: the address(es) and the code to type on the other device.
+/// The QR code's modules (`true` = dark), row by row, for `text`.
+pub(crate) fn qr_modules(text: &str) -> Option<Vec<Vec<bool>>> {
+    let code = qrcode::QrCode::with_error_correction_level(text.as_bytes(), qrcode::EcLevel::M).ok()?;
+    let w = code.width();
+    Some(code.to_colors().chunks(w).map(|row| row.iter().map(|c| *c == qrcode::Color::Dark).collect()).collect())
+}
+
+/// Points per module: whole points, so neighbouring bars never leave a hairline between them.
+const QR_MODULE: f32 = 6.0;
+/// White around the code (the scanner needs a clear edge; it is white on both themes).
+const QR_QUIET: f32 = 18.0;
+
+/// The code, drawn as one bar per run of dark modules (about three hundred boxes, not a thousand).
+fn qr_view(text: &str) -> El {
+    let Some(rows) = qr_modules(text) else { return col() };
+    let n = rows.len() as f32 * QR_MODULE;
+    let black = Color::srgb(0x000000);
+    let mut grid = el().size(n, n);
+    for (y, row) in rows.iter().enumerate() {
+        let mut x = 0;
+        while x < row.len() {
+            if !row[x] {
+                x += 1;
+                continue;
+            }
+            let start = x;
+            while x < row.len() && row[x] {
+                x += 1;
+            }
+            grid = grid.child(
+                el().absolute(start as f32 * QR_MODULE, y as f32 * QR_MODULE).size((x - start) as f32 * QR_MODULE, QR_MODULE).fill(black),
+            );
+        }
+    }
+    el().key("sync-qr")
+        .role("img")
+        .label("Pairing QR code")
+        .size(n + 2.0 * QR_QUIET, n + 2.0 * QR_QUIET)
+        .radius(12.0)
+        .fill(Color::WHITE)
+        .center()
+        .child(grid)
+}
+
+/// What the host shows: a QR code for the other phone's camera, and the address and code to type.
 fn host_panel(s: &State, p: &Pal) -> El {
     let Some(info) = &s.sync.host else { return col() };
-    let mut c = panel(p)
-        .key("sync-host-info")
-        .child(text("On the other device, open Settings → Sync and enter:").font(small()).color(p.muted).wrap());
-    if info.addrs.is_empty() {
+    let pick = s.sync.qr_idx.min(info.addrs.len().saturating_sub(1));
+    let mut c = panel(p).key("sync-host-info").child(
+        text("On the other device, scan this with its camera app, or open Settings → Sync and enter the address and code:")
+            .font(small())
+            .color(p.muted)
+            .wrap(),
+    );
+    if let Some(addr) = info.addrs.get(pick) {
+        c = c.child(row().w_full().center().child(qr_view(&crate::sync::pairing_link(addr, &info.code))));
+    } else {
         c = c.child(text("This device's address couldn't be found. Is it on Wi-Fi?").key("sync-no-addr").font(small()).color(p.danger).wrap());
     }
     for (i, a) in info.addrs.iter().enumerate() {
+        let on = i == pick;
+        let caption = match (i, info.addrs.len()) {
+            (_, 1) => "Address",
+            (_, _) if on => "Address (in the QR code)",
+            _ => "Or address (tap to use in the QR code)",
+        };
         c = c.child(
-            col().gap(2.0).child(text(if i == 0 { "Address" } else { "Or address" }).font(label_style()).color(p.muted)).child(
-                text(a.clone()).key(format!("sync-addr-{i}")).font(medium(20.0)).color(p.fg),
-            ),
+            el().key(format!("sync-addr-{i}"))
+                .role("button")
+                .label(format!("Address {a}"))
+                .focusable(info.addrs.len() > 1)
+                .w_full()
+                .on_press(move |s: &mut State| s.sync.qr_idx = i)
+                .child(
+                    col()
+                        .gap(2.0)
+                        .child(text(caption).font(label_style()).color(p.muted))
+                        .child(text(a.clone()).font(medium(20.0)).color(if on { p.fg } else { p.muted })),
+                ),
         );
     }
     c.child(col().gap(2.0).child(text("Code").font(label_style()).color(p.muted)).child(
@@ -196,4 +261,44 @@ pub(crate) fn card(s: &State, p: &Pal) -> El {
         c = c.child(join_panel(s, p));
     }
     c
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Draws the modules the way a screen would (whole-pixel modules, white quiet zone) and reads
+    /// them back with an independent decoder: what a phone camera has to manage.
+    fn read_back(rows: &[Vec<bool>]) -> String {
+        let (scale, quiet) = (4usize, 16usize);
+        let n = rows.len() * scale + 2 * quiet;
+        let mut img = vec![255u8; n * n];
+        for (y, row) in rows.iter().enumerate() {
+            for (x, dark) in row.iter().enumerate() {
+                if *dark {
+                    for dy in 0..scale {
+                        for dx in 0..scale {
+                            img[(quiet + y * scale + dy) * n + quiet + x * scale + dx] = 0;
+                        }
+                    }
+                }
+            }
+        }
+        let mut prepared = rqrr::PreparedImage::prepare_from_greyscale(n, n, |x, y| img[y * n + x]);
+        let grids = prepared.detect_grids();
+        assert_eq!(grids.len(), 1, "exactly one code is found");
+        grids[0].decode().expect("decodes").1
+    }
+
+    #[test]
+    fn the_qr_code_decodes_to_the_pairing_link() {
+        for (addr, code) in [("192.168.1.24:8787", "K7QM-3WTE"), ("10.100.200.254:8787", "ZZZZ-9999")] {
+            let link = crate::sync::pairing_link(addr, code);
+            let rows = qr_modules(&link).expect("fits");
+            assert!(rows.len() <= 37, "small enough to draw big: {} modules", rows.len());
+            let text = read_back(&rows);
+            assert_eq!(text, link);
+            assert_eq!(crate::sync::parse_pairing_link(&text), Some((addr.to_string(), code.to_string())));
+        }
+    }
 }
