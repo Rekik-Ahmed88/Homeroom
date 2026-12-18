@@ -32,7 +32,7 @@ Not ported yet: LAN sync between devices (the old implementation is in the git h
 
 Download from the [Releases](../../releases) page:
 
-- **Android**: `homeroom-arm64-v8a.apk` (Android 8+, 64-bit ARM). It is signed with the same key as the earlier releases, so it installs over them; the old app's data is *not* carried over (see below).
+- **Android**: `homeroom-arm64-v8a.apk` (Android 8+, 64-bit ARM). It is signed with the same key as the earlier releases (certificate SHA-256 `0716375b8c180f382c6cfdd96bdb8d94685068b0bfb788ee38c117f080a033db`; compare with `apksigner verify --print-certs`), so it installs over them; the old app's data is *not* carried over (see below). If Android says the package conflicts, the APK was signed with a different key: do not uninstall the old app before exporting its data.
 - **Linux**: the AppImage, or the tarball.
 - **Windows**: the setup `.exe`, or the zip.
 
@@ -42,7 +42,7 @@ The new app cannot read the old app's browser storage. Before updating, in the o
 
 ## Develop
 
-Toolchain: Rust 1.99.1 (`rust-toolchain.toml`; Rune's `dev` branch pins it) and a C linker. The desktop window needs a display; tests and snapshots do not.
+Toolchain: Rust 1.99.1 (`rust-toolchain.toml`; Rune's `dev` branch pins it) and a C linker (on Windows the MSVC build tools that rustup asks for). The desktop window needs a display; tests and snapshots do not.
 
 ```bash
 cargo run                      # desktop window

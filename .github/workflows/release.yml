@@ -2,7 +2,8 @@ name: Release
 
 # Manually executed: Actions → Release → Run workflow, then enter the tag (e.g. v0.2.0).
 # Builds the signed Android APK, a Linux AppImage + tarball and a Windows installer + zip,
-# and publishes them as a GitHub Release.
+# and publishes them as a GitHub Release (a draft by default: install the APK and check it on a
+# phone before you publish the draft).
 #
 # Required repository secrets (Settings → Secrets → Actions), unchanged from the Tauri releases:
 #   ANDROID_KEYSTORE_BASE64  base64 of the release keystore: base64 -w0 homeroom.keystore
@@ -18,6 +19,10 @@ on:
         description: "Release tag (e.g. v0.2.0)"
         required: true
         default: "v0.2.0"
+      draft:
+        description: "Publish as a draft first (untick to publish straight away)"
+        type: boolean
+        default: true
       release_notes:
         description: "Release notes body. Leave empty to auto-generate (categorized)."
         required: false
@@ -147,6 +152,7 @@ jobs:
         with:
           tag_name: ${{ inputs.tag }}
           name: Homeroom ${{ inputs.tag }}
+          draft: ${{ inputs.draft }}
           # Custom notes when provided; otherwise GitHub generates categorized notes from
           # PR labels (.github/release.yml).
           generate_release_notes: ${{ inputs.release_notes == '' }}
