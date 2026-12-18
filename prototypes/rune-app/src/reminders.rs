@@ -147,6 +147,33 @@ pub fn due(data: &Data, seen: &Seen, today: Date, now_min: u32) -> Vec<Reminder>
     out
 }
 
+/// One line saying which class the class reminder is waiting for, so "nothing happened" can be told
+/// apart from "nothing to remind about": the next class today and when its reminder fires.
+pub fn next_class_line(data: &Data, seen: &Seen, today: Date, now_min: u32) -> String {
+    let Some(window) = data.settings.class_reminder_minutes else {
+        return "Class reminders are off.".into();
+    };
+    let next = data
+        .periods_for_day(today.weekday() as u8)
+        .into_iter()
+        .filter(|p| parse_minutes(&p.start) >= now_min)
+        .min_by_key(|p| parse_minutes(&p.start));
+    let Some(p) = next else {
+        return "No more classes today, so nothing to remind about until the next school day.".into();
+    };
+    let start = parse_minutes(&p.start);
+    let name = data.subject(&p.subject_id).map_or("Class", |s| s.name.as_str());
+    let shown = seen.get(&format!("class:{}", p.id)) == Some(&today.to_string());
+    let tail = if shown {
+        "already reminded".to_string()
+    } else if start - now_min <= window {
+        "reminder is due now".to_string()
+    } else {
+        format!("reminder in {} min", start - now_min - window)
+    };
+    format!("Next class: {name} at {} ({tail}).", crate::model::fmt_minutes(start))
+}
+
 /// A "−" / "+" stepper over an optional number: stepping down from 0 turns it off, stepping up from
 /// off starts at `default`.
 pub fn step(value: Option<u32>, delta: i32, max: u32, default: u32) -> Option<u32> {
@@ -332,5 +359,17 @@ mod tests {
         .unwrap();
         assert_eq!(s, Settings { reminders_enabled: true, class_reminder_minutes: None, homework_reminder_days: Some(2), exam_reminder_days: Some(1) });
         assert_eq!(serde_json::from_str::<Settings>("{}").unwrap(), Settings::default());
+    }
+
+    #[test]
+    fn next_class_line_explains_what_the_reminder_waits_for() {
+        let mut d = data();
+        d.settings = Settings::on();
+        let seen = Seen::new();
+        let line = |d: &Data, seen: &Seen, now| next_class_line(d, seen, today(), now);
+        // The test data's Thursday class is whatever `data()` defines; just check the shapes.
+        assert!(line(&d, &seen, 23 * 60 + 59).contains("No more classes today"));
+        d.settings.class_reminder_minutes = None;
+        assert_eq!(line(&d, &seen, 0), "Class reminders are off.");
     }
 }

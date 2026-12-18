@@ -91,6 +91,42 @@ mod real {
 #[cfg(not(test))]
 pub(crate) use real::*;
 
+/// The two calls `HomeroomActivity` (android/…/HomeroomActivity.kt) makes into this library.
+/// Rune's own Android host never tells `rune-notify` which Activity is live or what the permission
+/// dialog answered, and without the Activity `rune-notify` won't show the dialog at all.
+#[cfg(all(target_os = "android", not(test)))]
+#[allow(unsafe_code)]
+mod android_glue {
+    use std::ffi::c_void;
+
+    /// `HomeroomActivity.nativeActivity(live)`: registers (or clears) the live Activity.
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_com_homeroom_proto_rune_HomeroomActivity_nativeActivity(
+        _env: *mut c_void,
+        this: *mut c_void,
+        live: u8,
+    ) {
+        // SAFETY: `this` is the calling Activity's local reference on this (the main) thread, or we pass null.
+        unsafe { rune_notify::android::set_activity(if live != 0 { this } else { std::ptr::null_mut() }) };
+    }
+
+    /// `HomeroomActivity.nativePermissionResult(code, result)`: 0 granted, -1 denied, -2 interrupted.
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_com_homeroom_proto_rune_HomeroomActivity_nativePermissionResult(
+        _env: *mut c_void,
+        _this: *mut c_void,
+        request_code: i32,
+        result: i32,
+    ) {
+        let perm = rune_notify::android::POST_NOTIFICATIONS_PERMISSION;
+        match result {
+            0 => rune_notify::android::on_request_permissions_result(request_code, &[perm], &[0]),
+            -1 => rune_notify::android::on_request_permissions_result(request_code, &[perm], &[-1]),
+            _ => rune_notify::android::on_request_permissions_result(request_code, &[], &[]),
+        };
+    }
+}
+
 #[cfg(test)]
 pub(crate) use fake::*;
 

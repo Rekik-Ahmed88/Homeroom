@@ -79,7 +79,8 @@ closed app, sync, app tour, list animations, TalkBack work.
 - `src/reminders.rs`: reminder rules and settings (pure, tested).
 - `src/ui.rs`: palette and shared widgets (button, chip, badge, switch, subject select, steppers).
 - `src/homework.rs`, `src/timetable.rs`, `src/settings.rs`: one screen each (view + its state methods); `settings.rs` also holds the reminder runner.
-- `src/os.rs`: the OS notification API behind a small interface (`rune-notify` in real builds, an in-memory fake in tests).
+- `src/os.rs`: the OS notification API behind a small interface (`rune-notify` in real builds, an in-memory fake in tests), plus the Android JNI glue.
+- `android/…/HomeroomActivity.kt`: the Activity subclass that registers itself with `rune-notify`.
 - `src/lib.rs`: app state, shell (bottom bar, snackbar, FAB), timers, scenes.
 - `src/tests.rs`: UI tests through Rune's headless `Runtime` (tap by key, run frames).
 
@@ -87,12 +88,13 @@ closed app, sync, app tour, list animations, TalkBack work.
 
 | | status |
 |---|---|
-| `cargo test --lib` | ✅ 53/53 (18 pure-logic tests, the rest UI: homework flows, grid geometry, now-line position, overlap and time validation, FAB, toast placement, timers) |
+| `cargo test --lib` | ✅ 54/54 (19 pure-logic tests, the rest UI: homework flows, grid geometry, now-line position, overlap and time validation, FAB, toast placement, timers) |
 | Headless render (scenes: list, list-dark, done, new, edit, edit-dark, empty, timetable, timetable-dark, class-edit, timetable-empty) | ✅ looked at light + dark; see `shots/` |
-| `rune android build --release --abi arm64-v8a` | ✅ APK built, 46.2 MB (adds the `POST_NOTIFICATIONS` permission) |
+| `rune android build --release --abi arm64-v8a` | ✅ APK built, 46.2 MB (adds the `POST_NOTIFICATIONS` permission and `HomeroomActivity`) |
 | Homework on a phone (owner, SM-S938B) | ✅ "works flawlessly, renders perfectly, very responsive" |
 | Timetable on a phone (owner, SM-S938B) | ✅ works; the now-line matches the clock (local time zone confirmed) and tapping empty space adds a class on that day. Other checklist items not individually reported |
-| Reminders on a phone | ❌ not yet (the Android notification calls compile and the APK builds, but nothing here can show a notification) |
+| Reminders on a phone, build 1 (owner, SM-S938B) | Passed: test notification, tap to open, homework reminders, bell, master switch off/on, closed-app (nothing, as expected). **Failed:** the Enable button never showed Android's permission dialog (turning it on in system settings worked); a class reminder never showed (no toast, no notification) |
+| Reminders, build 2 | Fix for the dialog (see below) and a "Next class" line in Settings. ❌ not yet tested on the phone |
 | Real desktop window | ❌ not run (no GPU/display here) |
 
 ![timetable](shots/timetable.png) ![class](shots/class-edit.png) ![settings](shots/settings.png)
@@ -111,12 +113,17 @@ closed app, sync, app tour, list animations, TalkBack work.
 - **No `<select>`, no date or time picker** in Rune's kit: each is custom view code (here: an inline list,
   day steppers, time steppers). A reusable set is the main extra work a migration would add.
 - **Time zone:** the previous UTC limitation is replaced by `LocalTime`, confirmed on the phone for the now-line (not checked: "Due today" flipping at local midnight).
-- **The permission dialog's answer is not forwarded to `rune-notify` by Rune's Android host.** `rune-notify`
-  exposes `on_request_permissions_result` for the host to call, but `RuneActivity` never overrides
-  `onRequestPermissionsResult`, so the callback of `request_permission` doesn't fire. The dialog itself should
-  still appear; the prototype works around it by re-reading the permission every second for a minute after
-  asking. **This is the most likely thing to misbehave on the phone** (a status that stays "Checking…"/"Not
-  enabled yet" after you allow it would mean the re-read isn't seeing the grant).
+- **Android permission dialog: needs a small Kotlin subclass of Rune's activity.** Phone test of build 1: the
+  Enable button did nothing. Cause (read in `rune-notify`): it only shows the dialog when it has been told which
+  Activity is live (`rune_notify::android::set_activity`), and it is only told the dialog's answer if the
+  host's `onRequestPermissionsResult` calls `on_request_permissions_result`. Rune's own `RuneActivity` does
+  neither, so with no Activity `request_permission` returned immediately without asking. Build 2 adds
+  `android/com/homeroom/proto/rune/HomeroomActivity.kt` (`class HomeroomActivity : RuneActivity()`, registered in
+  the manifest and included via `rune.toml` `sources = ["android"]`) which calls two JNI functions defined in
+  `src/os.rs` (`Java_com_homeroom_proto_rune_HomeroomActivity_nativeActivity` / `…_nativePermissionResult`).
+  That's one Kotlin file and about 30 lines of Rust glue (`unsafe`, hence `deny` rather than `forbid` for
+  `unsafe_code`), but it is the kind of host plumbing a real port would own. Rune could do this itself;
+  worth an upstream issue. The one-second permission re-read stays as a backstop.
 - **Closed-app delivery needs more than `rune-notify`.** It posts immediately; it has no scheduling. To
   notify while the app isn't running, the shape is: schedule an Android alarm (`AlarmManager`, inexact or exact
   with the `SCHEDULE_EXACT_ALARM` permission) per upcoming reminder, with a small Kotlin `BroadcastReceiver`
@@ -151,18 +158,24 @@ the real one, so the now-line only shows when the real time is inside the grid's
 Use the Settings tab (⚙ in the bottom bar). The sample data has a reminder on for "Lab write-up" (due today) and
 "Read acts 1–2 of Hamlet" (due tomorrow), and class reminders at 15 minutes.
 
+0. To see the permission dialog again, uninstall the **prototype** (Homeroom Proto (Rune), never the real Homeroom)
+   and install the new APK, or switch its notifications off in Android's app settings and then back to
+   "ask": once you've denied twice, Android stops showing the dialog and no app can bring it back.
 1. Settings → System notifications shows its status. Tap **Enable**: Android should show its "Allow notifications?"
-   prompt. Allow it. Does the status change to **On** within a few seconds? (If it stays "Not enabled yet", see
-   the first item under "Things I noticed".)
+   prompt. Allow it. Does the status change to **On** within a few seconds? Try Deny on a fresh install too:
+   the status should read "Blocked in system settings".
 2. Tap **Send a test**: a notification "Homeroom reminder: This is a test notification" should appear in the
    shade. Pull the shade down to check; also try it with the app in the background (press Home, then come back
    and tap Send a test and Home again quickly).
 3. Tap the notification: the app opens (on Settings for the test).
 4. With reminders on, the due homework should already have produced notifications the first minute the app was
    open after allowing (they show once per day). To see them again, clear the app's data or change a due date.
-5. Classes: set **Classes, minutes before** to a big number (+ steps by 5, up to 120) so a class later today is
-   inside the window; within a minute you should get "Class in N min: …" as a toast and a notification. Tap it:
-   it should open that class on the Timetable.
+5. Classes: Settings now has a line under the steppers, e.g. "Next class: Mathematics at 09:00 (reminder in 20
+   min)", saying which class today it is waiting for. The sample timetable only has classes Monday to Friday,
+   09:00 to 14:30, so on a weekend or after 14:30 there is nothing to remind about (build 1's test probably hit
+   this; the line "No more classes today" now says so). To force one: Timetable → tap empty space today → add a class
+   that starts 3–10 minutes from now, go back to Settings; within a minute you should get "Class in N min: …" as a
+   toast and a notification. Tap it: it should open that class on the Timetable.
 6. Homework cards: tap the ◷ on a card with reminders off: it turns dark (on, with the category default). With the
    master switch off the ◷ dims and tapping it just explains.
 7. Switch reminders off in Settings: no new notifications. Back on: they can fire again (not repeats of today's).

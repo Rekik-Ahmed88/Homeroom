@@ -178,7 +178,14 @@ pub(crate) fn screen(s: &State, p: &Pal) -> El {
     if on {
         card = card
             .child(stepper("Classes, minutes before", "rem-class", st.class_reminder_minutes, "min", -CLASS_STEP, CLASS_STEP))
-            .child(stepper("Homework, days before", "rem-hw", st.homework_reminder_days, "d", -1, 1));
+            .child(stepper("Homework, days before", "rem-hw", st.homework_reminder_days, "d", -1, 1))
+            .child(
+                text(reminders::next_class_line(&s.data, &s.seen, s.today, s.now_min))
+                    .key("rem-next-class")
+                    .font(small())
+                    .color(p.muted)
+                    .wrap(),
+            );
     }
     card = card.child(
         text("Reminders appear while the app is open. A blank category is off; each homework item has its own bell.")
