@@ -6,7 +6,7 @@ rev as `../../spikes/rune`. One crate for desktop and Android. Android package i
 
 - **Homework** (`src/homework.rs`): `src/routes/homework.tsx`, `homework-card.tsx`, `homework-form.tsx`.
   Phone-tested by the owner: "works flawlessly".
-- **Timetable** (`src/timetable.rs`): `src/routes/timetable.tsx`, `period-form.tsx`. **Not yet phone-tested.**
+- **Timetable** (`src/timetable.rs`): `src/routes/timetable.tsx`, `period-form.tsx`. Phone-tested by the owner: works.
 
 ## Homework
 
@@ -46,7 +46,7 @@ adds to its size and breaks the proportion, so block padding lives on an inner e
 - Reads the web app's data: a `backup.json` (a `homeroom-backup` export) next to the data file is imported on
   first launch; JSON is the web app's shape (camelCase), including `periods`, subject `courseCode`/`teacher`.
 - Light / dark follows the system. Time zone: today and the clock come from Rune's `LocalTime` (OS zone;
-  `localtime_r`, which on Android is bionic's), not UTC. **Unverified on a phone.**
+  `localtime_r`, which on Android is bionic's), not UTC. Verified on the phone: the now-line matches the clock.
 - Timers: Rune's `poll` hook with keyed wakes drives the now-line (every 30 s, and across midnight) and the
   snackbar (auto-dismiss after 3 s), so nothing polls while idle.
 
@@ -70,7 +70,7 @@ notifications (the field is stored, nothing fires), sync, app tour, list animati
 | Headless render (scenes: list, list-dark, done, new, edit, edit-dark, empty, timetable, timetable-dark, class-edit, timetable-empty) | ✅ looked at light + dark; see `shots/` |
 | `rune android build --release --abi arm64-v8a` | ✅ APK built, 45.9 MB |
 | Homework on a phone (owner, SM-S938B) | ✅ "works flawlessly, renders perfectly, very responsive" |
-| Timetable on a phone | ❌ not yet |
+| Timetable on a phone (owner, SM-S938B) | ✅ works; the now-line matches the clock (local time zone confirmed) and tapping empty space adds a class on that day. Other checklist items not individually reported |
 | Real desktop window | ❌ not run (no GPU/display here) |
 
 ![timetable](shots/timetable.png) ![class](shots/class-edit.png)
@@ -88,8 +88,7 @@ notifications (the field is stored, nothing fires), sync, app tour, list animati
   tests run frames after each tap.
 - **No `<select>`, no date or time picker** in Rune's kit: each is custom view code (here: an inline list,
   day steppers, time steppers). A reusable set is the main extra work a migration would add.
-- **Time zone:** the previous UTC limitation is replaced by `LocalTime`, still to be confirmed on the phone
-  (check: the now-line matches the clock, and "Due today" flips at local midnight).
+- **Time zone:** the previous UTC limitation is replaced by `LocalTime`, confirmed on the phone for the now-line (not checked: "Due today" flipping at local midnight).
 - **Lists/grids aren't virtualized**, and saving writes the whole file on the UI thread: fine at this size.
 - **Round-tripping a real backup would be lossy**: exams, attendance and settings are ignored on read, so this
   prototype writes its own file and never overwrites a backup.
