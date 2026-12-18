@@ -252,7 +252,7 @@ pub(crate) fn card(e: &Exam, s: &State, p: &Pal) -> El {
                 .center()
                 .fill(if bell_on { p.primary } else { Color::TRANSPARENT })
                 .border(if bell_on { 0.0 } else { 1.0 }, p.border)
-                .child(text("◷").font(medium(15.0)).color(if bell_on { p.primary_fg } else if s.data.settings.reminders_enabled { p.muted } else { p.subtle })),
+                .child(crate::icons::icon(if bell_on { "bell" } else { "bell-off" }, 16.0).color(if bell_on { p.primary_fg } else if s.data.settings.reminders_enabled { p.muted } else { p.subtle })),
         )
         .on_press(move |s: &mut State| s.toggle_exam_reminder(&id));
 
@@ -278,7 +278,7 @@ fn list(s: &State, p: &Pal, visible: &[&Exam]) -> El {
         .min_h(0.0)
         .scroll(ScrollSpec { stick_bottom: false })
         .gap(20.0)
-        .pb(96.0);
+        .pb(p.clear + 16.0);
     if visible.is_empty() {
         return c.child(
             col()
@@ -310,7 +310,7 @@ fn list(s: &State, p: &Pal, visible: &[&Exam]) -> El {
                 .child(text(items.len().to_string()).font(label_style()).color(p.subtle)),
         );
         for e in items {
-            group = group.child(card(e, s, p));
+            group = group.child(rise_at(card(e, s, p), 0));
         }
         c = c.child(group);
     }
@@ -528,7 +528,7 @@ pub(crate) fn screen(s: &State, p: &Pal) -> El {
         .radius(22.0)
         .center()
         .fill(p.primary)
-        .child(text("+").font(medium(26.0)).color(p.primary_fg))
+        .child(crate::icons::icon("plus", 24.0).color(p.primary_fg))
         .on_press(|s: &mut State| s.open_exam_sheet(None));
 
     let header = row()
@@ -566,9 +566,9 @@ pub(crate) fn screen(s: &State, p: &Pal) -> El {
         .shrink()
         .min_h(0.0)
         .px(20.0)
-        .pt(20.0)
+        .pt(4.0)
         .gap(16.0)
-        .child(header)
-        .child(chips)
+        .child(rise_at(header, 0))
+        .child(rise_at(chips, 1))
         .child(list(s, p, &visible))
 }

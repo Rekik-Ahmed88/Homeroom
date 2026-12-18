@@ -83,11 +83,21 @@ pub fn is_first_of_subject(classes: &[&Period], index: usize) -> bool {
 impl State {
     pub(crate) fn go(&mut self, tab: Tab) {
         self.toast = None;
+        if tab == Tab::Settings && self.tab != Tab::Settings {
+            self.prev_tab = self.tab;
+        }
         self.tab = tab;
         if tab == Tab::Settings {
             self.danger_armed = None;
             crate::os::refresh_permission();
         }
+    }
+
+    /// The gear again (or Back) from Settings: return to the tab it was opened from.
+    pub(crate) fn leave_settings(&mut self) {
+        self.toast = None;
+        self.danger_armed = None;
+        self.tab = if self.prev_tab == Tab::Settings { Tab::Today } else { self.prev_tab };
     }
 
     /// The pills under a class on the Today tab (`AttendanceMark` on the web).
@@ -106,7 +116,8 @@ impl State {
 
 // ---------------------------------------------------------------- view
 
-fn stat_card(key: &'static str, label: &'static str, value: String, hint: String, ring_pct: Option<Option<u32>>, tone: rune::Color, p: &Pal) -> El {
+#[allow(clippy::too_many_arguments)]
+fn stat_card(key: &'static str, label: &'static str, value: String, hint: String, ring_pct: Option<Option<u32>>, tone: rune::Color, p: &Pal, index: usize) -> El {
     let mut c = col().key(key).grow(1.0).w(0.0).gap(2.0).px(12.0).py(12.0).radius(16.0).fill(p.elevated).border(1.0, p.border);
     if let Some(pct) = ring_pct {
         c = c.child(
@@ -118,9 +129,12 @@ fn stat_card(key: &'static str, label: &'static str, value: String, hint: String
         )
         .child(el().h(6.0));
     }
-    c.child(text(value).font(heading(26.0)).color(p.fg))
-        .child(text(label).font(label_style()).color(p.muted))
-        .child(text(hint).font(small()).color(p.subtle).wrap())
+    rise_at(
+        c.child(text(value).font(heading(26.0)).color(p.fg))
+            .child(text(label).font(label_style()).color(p.muted))
+            .child(text(hint).font(small()).color(p.subtle).wrap()),
+        index,
+    )
 }
 
 fn section_head(title: &'static str, link_key: &'static str, link: &'static str, tab: Tab, p: &Pal) -> El {
@@ -140,7 +154,7 @@ fn section_head(title: &'static str, link_key: &'static str, link: &'static str,
                 .gap(4.0)
                 .center_y()
                 .child(text(link).font(label_style()).color(p.muted))
-                .child(text("›").font(medium(16.0)).color(p.muted))
+                .child(crate::icons::icon("arrow-right", 16.0).color(p.muted))
                 .on_press(move |s: &mut State| s.go(tab)),
         )
 }
@@ -165,7 +179,13 @@ fn class_row(period: &Period, s: &State, p: &Pal) -> El {
     let rec = s.data.record_for(&period.subject_id, &s.today.to_string());
     let mut who = row().gap(8.0).flex_wrap();
     if !period.room.is_empty() {
-        who = who.child(text(period.room.clone()).font(small()).color(p.muted));
+        who = who.child(
+            row()
+                .gap(4.0)
+                .center_y()
+                .child(crate::icons::icon("map-pin", 12.0).color(p.subtle))
+                .child(text(period.room.clone()).font(small()).color(p.muted)),
+        );
     }
     if let Some(t) = subject.map(|x| x.teacher.clone()).filter(|t| !t.is_empty()) {
         who = who.child(text(t).font(small()).color(p.muted));
@@ -249,15 +269,44 @@ pub(crate) fn screen(s: &State, p: &Pal) -> El {
         .min_h(0.0)
         .scroll(ScrollSpec { stick_bottom: false })
         .px(20.0)
-        .pt(20.0)
-        .pb(24.0)
+        .pt(4.0)
+        .pb(p.clear + 16.0)
         .gap(24.0)
         .child(
-            col()
+            rise_at(col()
                 .gap(4.0)
                 .child(text(s.today.pretty()).key("today-date").font(body()).color(p.muted))
                 .child(text(hello).key("today-greeting").font(heading(30.0)).color(p.fg).wrap()),
+                0,
+            ),
         );
+
+    // ---- attendance warning: first, so it can't be missed (the web app puts it lower)
+    if sum.below_target > 0 {
+        c = c.child(
+            row()
+                .key("today-below")
+                .role("button")
+                .label("Attendance below target")
+                .focusable(true)
+                .w_full()
+                .h(52.0)
+                .px(16.0)
+                .gap(8.0)
+                .center_y()
+                .radius(16.0)
+                .fill(p.danger.alpha(0.14))
+                .child(
+                    text(format!("Attendance below target in {} subject{}", sum.below_target, if sum.below_target == 1 { "" } else { "s" }))
+                        .font(medium(14.0))
+                        .color(p.danger)
+                        .grow(1.0)
+                        .wrap(),
+                )
+                .child(crate::icons::icon("arrow-right", 18.0).color(p.danger))
+                .on_press(|s: &mut State| s.go(Tab::Attendance)),
+        );
+    }
 
     if !s.data.settings.sample_banner_dismissed {
         c = c.child(
@@ -285,7 +334,7 @@ pub(crate) fn screen(s: &State, p: &Pal) -> El {
                         .focusable(true)
                         .size(44.0, 44.0)
                         .center()
-                        .child(text("✕").font(medium(15.0)).color(p.muted))
+                        .child(crate::icons::icon("x", 18.0).color(p.muted))
                         .on_press(|s: &mut State| s.dismiss_sample_banner()),
                 ),
         );
@@ -308,6 +357,7 @@ pub(crate) fn screen(s: &State, p: &Pal) -> El {
                 Some(sum.percent),
                 p.primary,
                 p,
+                0,
             ))
             .child(stat_card(
                 "stat-due",
@@ -317,6 +367,7 @@ pub(crate) fn screen(s: &State, p: &Pal) -> El {
                 None,
                 p.fg,
                 p,
+                1,
             ))
             .child(stat_card(
                 "stat-classes",
@@ -326,6 +377,7 @@ pub(crate) fn screen(s: &State, p: &Pal) -> El {
                 None,
                 p.fg,
                 p,
+                2,
             )),
     );
 
@@ -363,10 +415,10 @@ pub(crate) fn screen(s: &State, p: &Pal) -> El {
                 }
                 block = block.child(marks.child(mark_pills(&period.subject_id, rec.map(|r| r.status), p)));
             }
-            sec = sec.child(block);
+            sec = sec.child(rise(block, i, 35.0));
         }
     }
-    c = c.child(sec);
+    c = c.child(rise_at(sec, 1));
 
     // ---- homework
     let due = homework_due_soon(&s.data, s.today);
@@ -376,47 +428,20 @@ pub(crate) fn screen(s: &State, p: &Pal) -> El {
             empty_block("today-no-homework", "Nothing due", "You’re all clear. Add a task when a teacher sets one.", "today-add-homework", "Add homework", |s: &mut State| s.open_sheet(None), p),
         );
     } else {
-        for h in due {
-            sec = sec.child(crate::homework::card(h, s, p));
+        for (i, h) in due.into_iter().enumerate() {
+            sec = sec.child(rise(crate::homework::card(h, s, p), i, 35.0));
         }
     }
-    c = c.child(sec);
-
-    // ---- attendance warning
-    if sum.below_target > 0 {
-        c = c.child(
-            row()
-                .key("today-below")
-                .role("button")
-                .label("Attendance below target")
-                .focusable(true)
-                .w_full()
-                .h(52.0)
-                .px(16.0)
-                .gap(8.0)
-                .center_y()
-                .radius(16.0)
-                .fill(p.danger.alpha(0.14))
-                .child(
-                    text(format!("Attendance below target in {} subject{}", sum.below_target, if sum.below_target == 1 { "" } else { "s" }))
-                        .font(medium(14.0))
-                        .color(p.danger)
-                        .grow(1.0)
-                        .wrap(),
-                )
-                .child(text("›").font(medium(18.0)).color(p.danger))
-                .on_press(|s: &mut State| s.go(Tab::Attendance)),
-        );
-    }
+    c = c.child(rise_at(sec, 2));
 
     // ---- exams
     let exams = exams_coming_up(&s.data);
     if !exams.is_empty() {
         let mut sec = col().w_full().gap(12.0).child(section_head("Exams", "link-exams", "All exams", Tab::Exams, p));
-        for e in exams {
-            sec = sec.child(crate::exams::card(e, s, p));
+        for (i, e) in exams.into_iter().enumerate() {
+            sec = sec.child(rise_at(crate::exams::card(e, s, p), i));
         }
-        c = c.child(sec);
+        c = c.child(rise_at(sec, 3));
     }
     c
 }

@@ -1,7 +1,7 @@
 //! Palette (matches src/styles.css) and small widgets shared by the screens.
 
 use rune::tok::TextStyle;
-use rune::{Color, El, Family, col, el, row, spacer, text};
+use rune::{Color, El, Family, Spring, SpringPair, Transition, col, el, row, spacer, text};
 
 use crate::State;
 use crate::model::{Data, Priority, SubjectColor};
@@ -22,6 +22,8 @@ pub(crate) struct Pal {
     pub(crate) warn: Color,
     pub(crate) success: Color,
     pub(crate) dark: bool,
+    /// How far the bottom of a scrolling screen must stay clear of the floating tab bar.
+    pub(crate) clear: f32,
 }
 
 pub(crate) fn pal(dark: bool) -> Pal {
@@ -40,6 +42,7 @@ pub(crate) fn pal(dark: bool) -> Pal {
             warn: Color::srgb(0xd1a85c),
             success: Color::srgb(0x8fb598),
             dark,
+            clear: 0.0,
         }
     } else {
         Pal {
@@ -56,6 +59,7 @@ pub(crate) fn pal(dark: bool) -> Pal {
             warn: Color::srgb(0x8a6420),
             success: Color::srgb(0x3d5a45),
             dark,
+            clear: 0.0,
         }
     }
 }
@@ -89,6 +93,23 @@ pub(crate) fn medium(size: f32) -> TextStyle {
 }
 pub(crate) fn heading(size: f32) -> TextStyle {
     TextStyle { family: Family::Named("Fraunces"), ..TextStyle::new(size, 400.0) }
+}
+
+// ---------------------------------------------------------------- motion
+
+/// The web's `animate-rise`: fade in while moving up 10 px over 0.45 s, held back by
+/// `riseDelay(index, step_ms)` (45 ms a step, at most six steps). Only the entrance animates; an
+/// element that is removed is gone at once, like a page change on the web.
+pub(crate) fn rise(e: El, index: usize, step_ms: f32) -> El {
+    let enter = Transition::offset(0.0, 10.0)
+        .combined(Transition::opacity())
+        .springs(SpringPair::new(Spring::new(0.45, 0.0), Spring::NONE));
+    e.transition(enter).enter_delay(index.min(6) as f32 * step_ms / 1000.0)
+}
+
+/// `animate-rise` with the default 45 ms step.
+pub(crate) fn rise_at(e: El, index: usize) -> El {
+    rise(e, index, 45.0)
 }
 
 // ---------------------------------------------------------------- small widgets
@@ -181,7 +202,7 @@ pub(crate) fn subject_select(
             .child(dot(current.map(|c| c.color)))
             .child(text(current.map_or("No subjects yet", |c| c.name.as_str()).to_string()).font(body()).color(p.fg))
             .child(spacer())
-            .child(text("▾").font(body()).color(p.muted))
+            .child(crate::icons::icon("chevron-down", 18.0).color(p.muted))
             .on_press(toggle),
     );
     if open {
@@ -219,7 +240,7 @@ pub(crate) fn subject_select(
                 .gap(8.0)
                 .center_y()
                 .radius(8.0)
-                .child(text("+").font(medium(16.0)).color(p.primary))
+                .child(crate::icons::icon("plus", 16.0).color(p.primary))
                 .child(text("New subject…").font(body()).color(p.primary))
                 .on_press(move |s: &mut State| s.open_subject_sheet(None, then)),
         );
@@ -240,7 +261,11 @@ pub(crate) fn step_button(key: String, caption: &str, label: &str, p: &Pal) -> E
         .center()
         .fill(p.bg)
         .border(1.0, p.border)
-        .child(text(caption.to_string()).font(medium(15.0)).color(p.fg))
+        .child(match caption {
+            "‹" => crate::icons::icon("chevron-left", 20.0).color(p.fg),
+            "›" => crate::icons::icon("chevron-right", 20.0).color(p.fg),
+            _ => text(caption.to_string()).font(medium(15.0)).color(p.fg),
+        })
 }
 
 /// An on/off switch (50 x 28).
@@ -283,7 +308,7 @@ pub(crate) fn date_picker(
             .center()
             .fill(p.bg)
             .border(1.0, p.border)
-            .child(text("‹").font(medium(18.0)).color(p.fg))
+            .child(crate::icons::icon("chevron-left", 20.0).color(p.fg))
             .on_press(move |s: &mut State| shift(s, -1))
     };
     let next = {
@@ -297,7 +322,7 @@ pub(crate) fn date_picker(
             .center()
             .fill(p.bg)
             .border(1.0, p.border)
-            .child(text("›").font(medium(18.0)).color(p.fg))
+            .child(crate::icons::icon("chevron-right", 20.0).color(p.fg))
             .on_press(move |s: &mut State| shift(s, 1))
     };
     let chip_for = |name: &'static str, caption: &'static str, offset: i64| {

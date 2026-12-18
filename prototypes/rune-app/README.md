@@ -4,7 +4,7 @@ Real screens of the web app rebuilt in Rune, in one app with a bottom bar, on th
 rev as `../../spikes/rune`. One crate for desktop and Android. Android package id:
 **`com.homeroom.proto.rune`** (never `com.homeroom.app`).
 
-- **Today** (`src/today.rs`): `src/routes/index.tsx`. Headless-tested; phone run pending.
+- **Today** (`src/today.rs`): `src/routes/index.tsx`. Phone-tested by the owner: all checks pass.
 - **Homework** (`src/homework.rs`): `src/routes/homework.tsx`, `homework-card.tsx`, `homework-form.tsx`.
   Phone-tested by the owner: "works flawlessly".
 - **Timetable** (`src/timetable.rs`): `src/routes/timetable.tsx`, `period-form.tsx`. Phone-tested by the owner: works.
@@ -190,9 +190,18 @@ Port of `src/routes/index.tsx`. The web app's home route; it is now the first ta
 | Red "Attendance below target in N subjects" link to Attendance | ✅ |
 | Exams: first three ungraded, same card | ✅ |
 | Section links (Timetable, All tasks, All exams) | ✅ |
-| Rise-in animations, settings gear in the header | ❌ no animations; Settings stays a tab, so the bar now has **six** tabs |
+| Rise-in animations, settings gear in the header | ✅ both (see Shell below). The red banner sits at the top here, above the sample banner and the stat cards (the web app puts it below Homework; moved at the owner's request) |
 
 ![today](shots/today.png) ![today, dark](shots/today-dark.png) ![free day](shots/today-free-day.png)
+
+## Shell: header, floating tab bar, icons, rise animation
+
+Changed after the owner's Today test (all headless-tested and looked at in snapshots; phone run pending):
+
+- **Settings is a gear in a slim header**, like the web app's: "Homeroom" on the left (the month on the Timetable, as on the web), the gear on the right. The gear opens Settings over the current tab; pressing it again, or Back, returns to the tab you came from. The bar is back to the web's **five tabs in the web's order**: Today, Timetable, Homework, Exams, Attendance.
+- **Floating tab bar**: a rounded bar with a border and soft shadow, 12 px above the bottom edge, 16 px in from the sides. Screens scroll underneath it, with enough bottom padding to scroll the last item clear of it (`Pal::clear`).
+- **Icons are the web app's lucide icons** (lucide-react 0.510.0, ISC licence): house, calendar-days, book-open, graduation-cap, clipboard-check, settings for the bar and gear; plus, pencil, check, chevrons, arrow-right, x, map-pin, bell / bell-off elsewhere. They are drawn from the icons' real SVG source (`src/icons_data.rs`, generated from the package), tinted with the text colour. The open tab is bolder (stroke 2.2 against 1.7) and a little bigger, as on the web. The plus/minus steppers in Settings still use text.
+- **Rise animation** (`animate-rise`): sections, cards and rows fade in while moving up 10 px over 0.45 s, staggered by 45 ms a step (35 ms for list rows), at most six steps, on every screen it is used on the web (Today, Homework, Exams, Attendance, Timetable). Rune's enter transitions with a spring in place of the CSS curve. Only entrances animate; a screen you leave is gone at once. A freshly shown row takes taps again after about 0.1 s (probed in a test).
 
 ## Subject and semester management
 
@@ -242,7 +251,7 @@ TalkBack work, a configurable time for the closed-app homework/exam reminders.
 
 | | status |
 |---|---|
-| `cargo test --lib` | ✅ 129/129 (Today: greeting and date, the three stat cards against the Attendance and Homework screens' own numbers, the four-homework / three-exam cut, one row of marks per subject, marking from Today, banner dismiss persists, red banner, free-day and empty-app first steps, semester scoping). Earlier: 115/115 (+1 ignored dump helper); for subjects and semesters: add with the web form's rules, edit from the list and from a subject's page, delete cascades with tombstones, "New subject…" from the homework / exam / class selects selects the new subject, Back closes one sheet at a time, empty states, semester add / rename / delete (last one stays), the two wipes and Undo, wipe tombstones survive an export, deleting a subject drops its reminders and closed-app alarms. Pure logic plus UI through the headless runtime: homework, timetable, exams, attendance incl. the Back gesture, reminders, the closed-app plan files, the six tabs, and for import: a real web backup round-trips field for field, every parse error message, replace/tombstone/`rev` rules, semester scoping incl. reminders, the web app's weekday and time convention, the confirm dialog (Cancel, Back, Replace, Undo), an export read back, a file from the previous build, an unreadable data file |
+| `cargo test --lib` | ✅ 131/131 (the five tabs and the gear (opens, returns, Back); every lucide icon is admitted by Rune's SVG subset; the tab bar sits above the bottom edge; Today: greeting and date, the three stat cards against the Attendance and Homework screens' own numbers, the four-homework / three-exam cut, one row of marks per subject, marking from Today, banner dismiss persists, red banner, free-day and empty-app first steps, semester scoping). Earlier: 115/115 (+1 ignored dump helper); for subjects and semesters: add with the web form's rules, edit from the list and from a subject's page, delete cascades with tombstones, "New subject…" from the homework / exam / class selects selects the new subject, Back closes one sheet at a time, empty states, semester add / rename / delete (last one stays), the two wipes and Undo, wipe tombstones survive an export, deleting a subject drops its reminders and closed-app alarms. Pure logic plus UI through the headless runtime: homework, timetable, exams, attendance incl. the Back gesture, reminders, the closed-app plan files, the six tabs, and for import: a real web backup round-trips field for field, every parse error message, replace/tombstone/`rev` rules, semester scoping incl. reminders, the web app's weekday and time convention, the confirm dialog (Cancel, Back, Replace, Undo), an export read back, a file from the previous build, an unreadable data file |
 | The web app's own `parseBackup` on this build's exports | ✅ ran the real `src/lib/backup.ts` parser (imports stubbed) on three exports: a re-export of the web backup, the same after a Replace, and the prototype's sample. All accepted with the right counts |
 | Headless render (scenes incl. exams, exam-edit, attendance, attendance-detail, settings) | ✅ looked at; see `shots/` |
 | `rune android build --release --abi arm64-v8a` | ✅ APK built. Checked without a device: the three `Java_…` symbols are exported, `Background`/`ReminderReceiver`/`BootReceiver` are in the dex, the manifest lists both receivers and the alarm/boot permissions |
@@ -253,7 +262,8 @@ TalkBack work, a configurable time for the closed-app homework/exam reminders.
 | Exams, Attendance, closed-app reminders on a phone (owner, SM-S938B) | ✅ "all tests pass" on the new build: the Exams, Attendance (incl. Back inside a subject) and Closed-app reminders checklists, with the alarm → receiver → notification → tap path running on the device. Per-step details weren't reported |
 | Import / export on a phone (owner, SM-S938B) | ✅ all 13 checklist steps pass, including the Android document picker (open and save). I diffed the owner's two files (the web app's export, and the prototype's export after importing it): every collection and all settings are identical, including the web-only `installHintDismissed` setting that this build has no field for. Only `rev` and `tombstones` differ, as designed: `rev` moved forward, and 82 extra tombstones appeared for the prototype's own sample records that the Replace discarded (31 of the web's existing tombstones for ids the sample reuses, such as `sub-math` and `p1`, got the import time, which is what the web app's `applyBackup` does too) |
 | Subject management on a phone (owner, SM-S938B) | ✅ all 12 checklist steps pass. One nit: the chosen colour was only a faint tile behind the dot; it now has a dark ring and a tick (checked in the headless snapshots only) |
-| Today on a phone | ⏳ not yet: the "Try on the phone (Today)" checklist is for this build |
+| Today on a phone (owner, SM-S938B) | ✅ all 10 checklist steps pass. Feedback: the red banner should be on top, the six-tab bar was cramped, a separate gear, the web's icons, a floating bar and the web's rise animation (all done in the next build, see Shell) |
+| Shell changes (header gear, floating bar, lucide icons, rise animation) on a phone | ⏳ not yet |
 | Real desktop window / desktop file dialogs | ❌ not run (no GPU/display or portal here) |
 
 ![timetable](shots/timetable.png) ![class](shots/class-edit.png) ![settings](shots/settings.png)
@@ -322,9 +332,19 @@ rune android build --release --abi arm64-v8a       # toolchain: ../../spikes/run
 launch with no file the app shows sample data (dates relative to today). Headless scenes replace the clock with
 the real one, so the now-line only shows when the real time is inside the grid's hours.
 
+## Try on the phone (Shell changes)
+
+1. Every tab: scroll to the very bottom. The last item should end fully above the floating bar, with nothing stuck behind it. (Timetable: the grid ends above the bar and the + button floats over it.)
+2. Open each tab: things should rise in gently (fade + 10 px), a little staggered, like the web app. On Today the cards, class rows, homework and exam cards come in one after another. Does it feel right, too slow, too fast?
+3. Tap the gear: Settings opens (the gear looks pressed). Tap it again: you're back on the tab you were on. Open it again and use the Back gesture: same.
+4. Today: if some subject is below its target, the red bar is the first thing under the greeting; tapping it opens Attendance. (Mark a subject Absent a few times on Attendance to try.)
+5. Reminder notifications and the closed-app test still open the right tab and sheet.
+6. Dark mode: the bar, the icons and the gear read well.
+7. Anything that is hard to tap because it sits too close to the bar or the header, or something that no longer scrolls into view: tell me where.
+
 ## Try on the phone (Today)
 
-1. Open the app: it starts on **Today** (house icon, first in the bar). Six tabs now: do all the labels fit on your phone without touching or clipping? (On the web, Settings is a header gear instead; tell me if you'd rather have that.)
+1. Open the app: it starts on **Today**. The bar is a floating rounded bar with five tabs, and Settings is a gear at the top right. Do the labels fit comfortably now? Do the icons look like the web app's? Is the bar high enough off the bottom edge / gesture bar?
 2. Date and greeting match your clock and time of day. The three cards: attendance %, due (compare with Homework: overdue + due today), classes (compare with the Timetable column for today).
 3. Under each of today's classes there are Present / Late / Absent / Excused. Tap **Late** on one: a "Late recorded" line, the class row gets a "late" badge. Tap **Present** instead: the mark changes (not two marks). Open Attendance → that subject → today's date: same mark.
 4. Tap a class row: its edit sheet opens; Back closes it.

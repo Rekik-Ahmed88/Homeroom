@@ -376,8 +376,8 @@ pub(crate) fn screen(s: &State, p: &Pal) -> El {
         .min_h(0.0)
         .scroll(ScrollSpec { stick_bottom: false })
         .px(20.0)
-        .pt(20.0)
-        .pb(24.0)
+        .pt(4.0)
+        .pb(p.clear + 16.0)
         .gap(16.0)
         .child(text("Settings").font(heading(32.0)).color(p.fg))
         .child(crate::semesters::card(s, p))
@@ -386,4 +386,6 @@ pub(crate) fn screen(s: &State, p: &Pal) -> El {
         .child(system)
         .child(background)
         .child(crate::semesters::danger_card(s, p))
+        // Back (or the gear) returns to the tab Settings was opened from.
+        .on_escape(|s: &mut State, _tx| s.leave_settings())
 }

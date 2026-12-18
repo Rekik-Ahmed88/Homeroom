@@ -51,7 +51,7 @@ fn round_button(key: &'static str, label: &'static str, glyph: &'static str, fil
         .radius(22.0)
         .center()
         .fill(if filled { p.primary } else { p.surface })
-        .child(text(glyph).font(medium(if filled { 26.0 } else { 18.0 })).color(if filled { p.primary_fg } else { p.fg }))
+        .child(crate::icons::icon(if glyph == "+" { "plus" } else { "pencil" }, if filled { 24.0 } else { 18.0 }).color(if filled { p.primary_fg } else { p.fg }))
 }
 
 fn header(overall: Option<u32>, p: &Pal) -> El {
@@ -100,7 +100,8 @@ fn list(s: &State, p: &Pal) -> El {
         .min_h(0.0)
         .scroll(ScrollSpec { stick_bottom: false })
         .gap(8.0)
-        .pb(24.0);
+        .pb(p.clear + 8.0);
+    let mut row_index = 0;
     for sub in s.data.subjects_in_scope() {
         let st = stats(marks.iter().copied(), Some(&sub.id));
         let target = sub.attendance_target;
@@ -168,17 +169,22 @@ fn list(s: &State, p: &Pal) -> El {
             .w(52.0)
             .self_stretch()
             .center()
-            .child(text("✎").font(medium(16.0)).color(p.muted))
+            .child(crate::icons::icon("pencil", 18.0).color(p.muted))
             .on_press(move |s: &mut State| s.open_subject_sheet(Some(edit_id.clone()), Then::Nothing));
         c = c.child(
-            row()
-                .w_full()
-                .radius(16.0)
-                .fill(p.elevated)
-                .border(1.0, p.border)
-                .child(main)
-                .child(pencil),
+            rise(
+                row()
+                    .w_full()
+                    .radius(16.0)
+                    .fill(p.elevated)
+                    .border(1.0, p.border)
+                    .child(main)
+                    .child(pencil),
+                row_index,
+                35.0,
+            ),
         );
+        row_index += 1;
     }
     col()
         .key("attendance-screen")
@@ -187,9 +193,9 @@ fn list(s: &State, p: &Pal) -> El {
         .shrink()
         .min_h(0.0)
         .px(20.0)
-        .pt(20.0)
+        .pt(4.0)
         .gap(16.0)
-        .child(header(overall, p))
+        .child(rise_at(header(overall, p), 0))
         .child(c)
 }
 
@@ -199,7 +205,7 @@ fn empty(p: &Pal) -> El {
         .w_full()
         .grow(1.0)
         .px(20.0)
-        .pt(20.0)
+        .pt(4.0)
         .gap(16.0)
         .child(header(None, p))
         .child(
@@ -251,7 +257,7 @@ fn detail(s: &State, subject_id: &str, p: &Pal) -> El {
         .h(44.0)
         .gap(4.0)
         .center_y()
-        .child(text("‹").font(medium(22.0)).color(p.fg))
+        .child(crate::icons::icon("chevron-left", 22.0).color(p.fg))
         .child(text("All subjects").font(label_style()).color(p.fg))
         .on_press(|s: &mut State| s.close_attendance());
 
@@ -441,11 +447,11 @@ fn detail(s: &State, subject_id: &str, p: &Pal) -> El {
                 .min_h(0.0)
                 .scroll(ScrollSpec { stick_bottom: false })
                 .gap(16.0)
-                .pb(24.0)
+                .pb(p.clear + 8.0)
                 .child(back)
-                .child(title)
-                .child(month_card)
-                .child(day_card)
+                .child(rise_at(title, 0))
+                .child(rise_at(month_card, 1))
+                .child(rise_at(day_card, 2))
                 .child(jump)
                 .child(spacer()),
         )

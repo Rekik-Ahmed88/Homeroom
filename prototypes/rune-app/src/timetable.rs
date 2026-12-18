@@ -172,10 +172,10 @@ pub(crate) fn screen(s: &State, p: &Pal) -> El {
         .shrink()
         .min_h(0.0)
         .px(12.0)
-        .pt(20.0)
-        .pb(8.0)
+        .pt(4.0)
+        .pb(p.clear)
         .gap(12.0)
-        .child(el().px(8.0).child(header));
+        .child(rise_at(el().px(8.0).child(header), 0));
 
     if s.data.periods_in_scope().is_empty() {
         return root.child(
@@ -329,7 +329,7 @@ pub(crate) fn screen(s: &State, p: &Pal) -> El {
         );
     }
 
-    root.child(head).child(grid)
+    root.child(rise_at(head, 0)).child(rise_at(grid, 1))
 }
 
 /// Tiny helper so the 11 pt room label doesn't need its own style in ui.rs.

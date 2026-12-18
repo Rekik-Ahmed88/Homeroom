@@ -17,6 +17,8 @@ mod attendance;
 pub mod background;
 mod exams;
 mod homework;
+mod icons;
+mod icons_data;
 pub mod manage;
 pub mod model;
 mod os;
@@ -33,7 +35,7 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use rune::{App, AppHandle, AppSpec, Color, Cx, El, LocalTime, Tx, WakeKey, col, el, row, text};
+use rune::{App, AppHandle, AppSpec, Color, Cx, El, LocalTime, Tx, WakeKey, col, el, row, spacer, text};
 
 use date::Date;
 use exams::ExamForm;
@@ -51,7 +53,11 @@ const FIGTREE_SEMI: &[u8] = include_bytes!("../../../spikes/assets/Figtree-SemiB
 const FRAUNCES: &[u8] = include_bytes!("../../../spikes/assets/Fraunces-SemiBold.ttf");
 
 const APP_ID: &str = "com.homeroom.proto.rune";
-const NAV_H: f32 = 60.0;
+/// The floating tab bar: its height and the gap between it and the bottom of the screen.
+pub(crate) const NAV_H: f32 = 64.0;
+pub(crate) const NAV_GAP: f32 = 12.0;
+/// The slim header above every screen (title and settings gear).
+const HEADER_H: f32 = 52.0;
 const CLOCK_WAKE: WakeKey = WakeKey::new(1);
 const TOAST_WAKE: WakeKey = WakeKey::new(2);
 const PERM_WAKE: WakeKey = WakeKey::new(3);
@@ -83,6 +89,8 @@ pub(crate) struct State {
     seq: u32,
     dark_override: Option<bool>,
     tab: Tab,
+    /// Where the settings gear returns to (Settings is a screen over the tabs, like the web's drawer).
+    prev_tab: Tab,
     toast: Option<String>,
     /// When the toast goes away (seconds on the app clock); set by `poll` once a toast appears.
     toast_until: Option<f64>,
@@ -221,6 +229,7 @@ impl State {
             seq: 0,
             dark_override: None,
             tab: Tab::Homework,
+            prev_tab: Tab::Today,
             toast: None,
             toast_until: None,
             seen: Seen::new(),
@@ -316,7 +325,7 @@ impl State {
         changed
     }
 
-    fn any_sheet_open(&self) -> bool {
+    pub(crate) fn any_sheet_open(&self) -> bool {
         self.sheet_open || self.period_sheet || self.exam_sheet || self.subject_sheet
     }
 }
@@ -352,7 +361,9 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
 
 // ---------------------------------------------------------------- shell
 
-fn nav_item(key: &'static str, label: &'static str, glyph: &'static str, on: bool, p: &Pal) -> El {
+fn nav_item(key: &'static str, label: &'static str, icon_name: &'static str, on: bool, p: &Pal) -> El {
+    // The web bar draws the open tab bolder (2.2 against 1.7) and a little larger, in the text colour.
+    let (stroke, size, tone) = if on { (2.2, 24.0, p.fg) } else { (1.7, 22.0, p.subtle) };
     col().key(key)
         .role("tab")
         .label(label)
@@ -363,14 +374,20 @@ fn nav_item(key: &'static str, label: &'static str, glyph: &'static str, on: boo
         .h_full()
         .gap(2.0)
         .center()
-        .child(text(glyph).font(medium(18.0)).color(if on { p.primary } else { p.muted }))
-        .child(text(label).font(label_style()).color(if on { p.fg } else { p.muted }))
+        .child(el().size(24.0, 24.0).center().child(icons::icon_weight(icon_name, size, stroke).color(tone)))
+        .child(text(label).font(label_style()).color(tone))
+}
+
+/// How far the bottom of a scrolling screen must stay clear of the floating bar.
+pub(crate) fn nav_clear(bottom: f32) -> f32 {
+    NAV_H + 2.0 * NAV_GAP + bottom
 }
 
 fn view(s: &State, cx: &mut Cx<State>) -> El {
     let dark = s.dark_override.unwrap_or_else(|| cx.system_dark());
-    let p = pal(dark);
+    let mut p = pal(dark);
     let [top, right, bottom, left] = cx.safe_area();
+    p.clear = nav_clear(bottom);
 
     let content = match s.tab {
         Tab::Today => today::screen(s, &p),
@@ -381,18 +398,46 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         Tab::Settings => settings::screen(s, &p),
     };
 
+    // The web's header: the app name (the month on the timetable) and a settings gear.
+    let title = if s.tab == Tab::Timetable { s.today.monday().month_name().to_string() } else { "Homeroom".to_string() };
+    let on_settings = s.tab == Tab::Settings;
+    let gear = el()
+        .key("nav-settings")
+        .role("button")
+        .label("Settings")
+        .checked(on_settings)
+        .focusable(true)
+        .size(44.0, 44.0)
+        .radius(22.0)
+        .center()
+        .fill(if on_settings { p.surface } else { Color::TRANSPARENT })
+        .child(icons::icon_weight("settings", 22.0, if on_settings { 2.2 } else { 1.7 }).color(if on_settings { p.fg } else { p.muted }))
+        .on_press(|s: &mut State| if s.tab == Tab::Settings { s.leave_settings() } else { s.go(Tab::Settings) });
+    let header = row()
+        .key("header")
+        .w_full()
+        .h(HEADER_H)
+        .pl(20.0)
+        .pr(12.0)
+        .center_y()
+        .child(text(title).key("header-title").font(heading(22.0)).color(p.fg))
+        .child(spacer())
+        .child(gear);
+
     let nav = row()
         .key("nav")
-        .w_full()
-        .h(NAV_H + bottom)
-        .pb(bottom)
-        .fill(p.surface)
-        .child(nav_item("nav-today", "Today", "⌂", s.tab == Tab::Today, &p).on_press(|s: &mut State| s.go(Tab::Today)))
-        .child(nav_item("nav-homework", "Homework", "✎", s.tab == Tab::Homework, &p).on_press(|s: &mut State| s.go(Tab::Homework)))
-        .child(nav_item("nav-timetable", "Timetable", "▦", s.tab == Tab::Timetable, &p).on_press(|s: &mut State| s.go(Tab::Timetable)))
-        .child(nav_item("nav-exams", "Exams", "★", s.tab == Tab::Exams, &p).on_press(|s: &mut State| s.go(Tab::Exams)))
-        .child(nav_item("nav-attendance", "Attendance", "✓", s.tab == Tab::Attendance, &p).on_press(|s: &mut State| s.go(Tab::Attendance)))
-        .child(nav_item("nav-settings", "Settings", "⚙", s.tab == Tab::Settings, &p).on_press(|s: &mut State| s.go(Tab::Settings)));
+        .pin(Some(16.0 + left), None, Some(16.0 + right), Some(NAV_GAP + bottom))
+        .h(NAV_H)
+        .px(4.0)
+        .radius(24.0)
+        .fill(p.elevated)
+        .border(1.0, p.border)
+        .shadow(6.0, 24.0, Color::srgb(0x000000).alpha(if dark { 0.5 } else { 0.14 }))
+        .child(nav_item("nav-today", "Today", "house", s.tab == Tab::Today, &p).on_press(|s: &mut State| s.go(Tab::Today)))
+        .child(nav_item("nav-timetable", "Timetable", "calendar-days", s.tab == Tab::Timetable, &p).on_press(|s: &mut State| s.go(Tab::Timetable)))
+        .child(nav_item("nav-homework", "Homework", "book-open", s.tab == Tab::Homework, &p).on_press(|s: &mut State| s.go(Tab::Homework)))
+        .child(nav_item("nav-exams", "Exams", "graduation-cap", s.tab == Tab::Exams, &p).on_press(|s: &mut State| s.go(Tab::Exams)))
+        .child(nav_item("nav-attendance", "Attendance", "clipboard-check", s.tab == Tab::Attendance, &p).on_press(|s: &mut State| s.go(Tab::Attendance)));
 
     let page = col()
         .key("page")
@@ -402,10 +447,10 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .pr(right)
         .pl(left)
         .fill(p.bg)
-        .child(content)
-        .child(nav);
+        .child(header)
+        .child(content);
 
-    let mut root = el().key("root").w_full().h_full().fill(p.bg).child(page);
+    let mut root = el().key("root").w_full().h_full().fill(p.bg).child(page).child(nav);
 
     // The class FAB floats over the grid, above the bar.
     if s.tab == Tab::Timetable && !s.data.periods_in_scope().is_empty() {
@@ -414,12 +459,12 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .role("button")
                 .label("Add class")
                 .focusable(true)
-                .pin(None, None, Some(16.0 + right), Some(NAV_H + bottom + 16.0))
+                .pin(None, None, Some(16.0 + right), Some(NAV_H + NAV_GAP + bottom + 16.0))
                 .size(56.0, 56.0)
                 .radius(16.0)
                 .center()
                 .fill(p.primary)
-                .child(text("+").font(medium(28.0)).color(p.primary_fg))
+                .child(icons::icon("plus", 26.0).color(p.primary_fg))
                 .on_press(|s: &mut State| s.open_period_sheet(None, s.selected_day)),
         );
     }
@@ -448,7 +493,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     if let Some(msg) = &s.toast {
         // Above the bar normally; above the keyboard/footer when a sheet is open.
-        let inset = if s.any_sheet_open() { bottom.max(cx.keyboard_inset()) + 88.0 } else { NAV_H + bottom };
+        let inset = if s.any_sheet_open() { bottom.max(cx.keyboard_inset()) + 88.0 } else { NAV_H + NAV_GAP + bottom };
         root = root.child(
             el().key("toast")
                 .role("status")

@@ -91,6 +91,15 @@ impl Date {
         format!("{}, {} {y}", self.weekday_name(), self.short())
     }
 
+    /// "December".
+    pub fn month_name(self) -> &'static str {
+        const FULL: [&str; 12] = [
+            "January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+            "November", "December",
+        ];
+        FULL[(self.ymd().1 - 1) as usize]
+    }
+
     /// "Friday 18 December" (the web app's `formatPrettyDate`).
     pub fn pretty(self) -> String {
         const DAYS: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];

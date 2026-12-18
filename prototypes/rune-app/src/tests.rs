@@ -20,6 +20,7 @@ fn app() -> Runtime<State> {
 }
 
 fn tap(rt: &mut Runtime<State>, key: &str) {
+    scroll_into_view(rt, key);
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no element with key {key}"));
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
@@ -38,6 +39,46 @@ fn scroll_to_end_of(rt: &mut Runtime<State>, key: &str) {
     for _ in 0..8 {
         rt.wheel(sx, sy, -400.0);
         rt.frame(1.0 / 60.0);
+    }
+}
+
+const SCROLL_AREAS: [&str; 5] = ["today-screen", "settings-screen", "list", "att-list", "att-scroll"];
+
+/// Scrolls `area` from the top, a little at a time, until `key` is on screen and clear of the floating
+/// tab bar (a button behind the bar can't be tapped). False if it never gets there.
+fn reveal(rt: &mut Runtime<State>, area: &str, key: &str) -> bool {
+    let Some((sx, sy)) = rt.find(area) else { return false };
+    let visible = |rt: &Runtime<State>| rt.find(key).is_some_and(|(_, y)| y > 70.0 && y < H - nav_clear(0.0) - 8.0);
+    for _ in 0..8 {
+        rt.wheel(sx, sy, 400.0);
+        rt.frame(1.0 / 60.0);
+    }
+    for _ in 0..40 {
+        if visible(rt) {
+            return true;
+        }
+        rt.wheel(sx, sy, -120.0);
+        for _ in 0..3 {
+            rt.frame(1.0 / 60.0);
+        }
+    }
+    false
+}
+
+/// What a person does before pressing something: scroll until it is on screen above the bar.
+fn scroll_into_view(rt: &mut Runtime<State>, key: &str) {
+    // Inside a sheet or dialog nothing scrolls the page, and the bar is underneath.
+    let overlay = |rt: &Runtime<State>| rt.state.any_sheet_open() || rt.state.import_pending.is_some();
+    let in_view = |rt: &Runtime<State>, y: f32| overlay(rt) || (y > 70.0 && y < H - nav_clear(0.0) - 8.0);
+    match rt.find(key) {
+        Some((_, y)) if in_view(rt, y) => {}
+        _ => {
+            for area in SCROLL_AREAS {
+                if reveal(rt, area, key) {
+                    break;
+                }
+            }
+        }
     }
 }
 
@@ -1097,7 +1138,9 @@ fn only_the_active_semester_shows_and_the_switcher_changes_it() {
 }
 
 fn import_file(rt: &mut Runtime<State>, name: &str, bytes: &[u8]) {
-    tap(rt, "nav-settings");
+    if rt.state.tab != Tab::Settings {
+        tap(rt, "nav-settings");
+    }
     tap(rt, "bk-import");
     let (kind, _) = rt.file_dialog().expect("the picker opens");
     assert_eq!(kind, rune::FileDialogKind::Open);
@@ -1649,26 +1692,37 @@ fn today_only_sees_the_active_semester() {
 }
 
 #[test]
-fn the_app_opens_on_today_and_the_six_tabs_fit() {
+fn the_app_opens_on_today_and_five_tabs_plus_a_gear_fit() {
     let mut rt = today_app();
     assert!(rt.state.tab == Tab::Today && has(&rt, "today-screen"));
     for (key, tab) in [
-        ("nav-homework", Tab::Homework),
         ("nav-timetable", Tab::Timetable),
+        ("nav-homework", Tab::Homework),
         ("nav-exams", Tab::Exams),
         ("nav-attendance", Tab::Attendance),
-        ("nav-settings", Tab::Settings),
         ("nav-today", Tab::Today),
     ] {
         tap(&mut rt, key);
         assert!(rt.state.tab == tab);
     }
-    // Every tab button is on screen, side by side.
-    let xs: Vec<f32> = ["nav-today", "nav-homework", "nav-timetable", "nav-exams", "nav-attendance", "nav-settings"]
+    // The five tabs sit side by side in the web's order, inside the screen and above its bottom edge.
+    let pts: Vec<(f32, f32)> = ["nav-today", "nav-timetable", "nav-homework", "nav-exams", "nav-attendance"]
         .iter()
-        .map(|k| rt.find(k).unwrap().0)
+        .map(|k| rt.find(k).unwrap())
         .collect();
-    assert!(xs.windows(2).all(|w| w[0] < w[1]) && xs[5] < W as f32);
+    assert!(pts.windows(2).all(|w| w[0].0 < w[1].0 && (w[0].1 - w[1].1).abs() < 1.0));
+    assert!(pts[4].0 < W && pts[0].0 > 0.0 && pts[0].1 > H - 100.0 && pts[0].1 < H);
+    // The gear is in the header, away from the bar; it opens Settings and a second press returns.
+    let (gx, gy) = rt.find("nav-settings").unwrap();
+    assert!(gx > W - 60.0 && gy < 80.0);
+    tap(&mut rt, "nav-attendance");
+    tap(&mut rt, "nav-settings");
+    assert!(rt.state.tab == Tab::Settings);
+    tap(&mut rt, "nav-settings");
+    assert!(rt.state.tab == Tab::Attendance, "the gear goes back to where it was opened from");
+    tap(&mut rt, "nav-settings");
+    esc(&mut rt);
+    assert!(rt.state.tab == Tab::Attendance, "so does Back");
     assert_eq!(State::default().tab, Tab::Today, "a real launch starts on Today");
 }
 
@@ -1825,3 +1879,5 @@ fn today_follows_the_clock_and_semester_switches() {
     assert!(has(&rt, "today-no-classes") && has(&rt, "today-greeting"));
     assert_eq!(today::summary(&rt.state.data, today()).classes, 0, "the new semester is empty");
 }
+
+

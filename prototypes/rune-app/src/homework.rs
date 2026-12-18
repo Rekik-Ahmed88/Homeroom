@@ -154,7 +154,7 @@ pub(crate) fn card(h: &Homework, s: &State, p: &Pal) -> El {
                 .center()
                 .fill(if h.done { p.primary } else { p.elevated })
                 .border(if h.done { 0.0 } else { 1.5 }, p.border)
-                .child(text(if h.done { "✓" } else { "" }).font(medium(14.0)).color(p.primary_fg)),
+                .child(if h.done { crate::icons::icon_weight("check", 16.0, 2.6).color(p.primary_fg) } else { el().size(16.0, 16.0) }),
         )
         .on_press(move |s: &mut State| s.toggle(&id));
 
@@ -202,7 +202,7 @@ pub(crate) fn card(h: &Homework, s: &State, p: &Pal) -> El {
                 .center()
                 .fill(if bell_on { p.primary } else { Color::TRANSPARENT })
                 .border(if bell_on { 0.0 } else { 1.0 }, p.border)
-                .child(text("◷").font(medium(15.0)).color(if bell_on { p.primary_fg } else if s.data.settings.reminders_enabled { p.muted } else { p.subtle })),
+                .child(crate::icons::icon(if bell_on { "bell" } else { "bell-off" }, 16.0).color(if bell_on { p.primary_fg } else if s.data.settings.reminders_enabled { p.muted } else { p.subtle })),
         )
         .on_press(move |s: &mut State| s.toggle_item_reminder(&id));
 
@@ -230,7 +230,7 @@ pub(crate) fn list(s: &State, p: &Pal) -> El {
         .min_h(0.0)
         .scroll(ScrollSpec { stick_bottom: false })
         .gap(20.0)
-        .pb(96.0);
+        .pb(p.clear + 16.0);
     if secs.is_empty() {
         let (title, body_text) = if s.filter == Filter::Done {
             ("Nothing completed yet", "Tick a task off and it lands here.")
@@ -263,7 +263,7 @@ pub(crate) fn list(s: &State, p: &Pal) -> El {
                 .child(text(items.len().to_string()).font(label_style()).color(p.subtle)),
         );
         for h in items {
-            group = group.child(card(h, s, p));
+            group = group.child(rise_at(card(h, s, p), 0));
         }
         c = c.child(group);
     }
@@ -324,7 +324,10 @@ pub(crate) fn sheet(s: &State, f: &Form, cx: &mut Cx<State>, p: &Pal) -> El {
             .center()
             .fill(p.bg)
             .border(1.0, p.border)
-            .child(text(caption).font(medium(18.0)).color(p.fg))
+            .child({
+                let _ = caption;
+                crate::icons::icon(if delta < 0 { "chevron-left" } else { "chevron-right" }, 20.0).color(p.fg)
+            })
             .on_press(move |s: &mut State| {
                 if let Some(f) = &mut s.form {
                     f.due = f.due.add_days(delta);
@@ -515,7 +518,7 @@ pub(crate) fn screen(s: &State, p: &Pal) -> El {
         .radius(22.0)
         .center()
         .fill(p.primary)
-        .child(text("+").font(medium(26.0)).color(p.primary_fg))
+        .child(crate::icons::icon("plus", 24.0).color(p.primary_fg))
         .on_press(|s: &mut State| s.open_sheet(None));
 
     let header = row()
@@ -574,10 +577,10 @@ pub(crate) fn screen(s: &State, p: &Pal) -> El {
         .shrink()
         .min_h(0.0)
         .px(20.0)
-        .pt(20.0)
+        .pt(4.0)
         .gap(16.0)
-        .child(header)
-        .child(tabs)
-        .child(chips)
+        .child(rise_at(header, 0))
+        .child(rise_at(tabs, 1))
+        .child(rise_at(chips, 1))
         .child(list(s, p))
 }
